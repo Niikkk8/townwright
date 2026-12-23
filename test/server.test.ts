@@ -43,6 +43,7 @@ test('refuses other hosts, web pages and non JSON', async () => {
   assert.equal((await fetch(s.url + '../../package.json')).status, 404)
 })
 test('an edit is credited to the agent that made it, even when the hook comes late', async () => {
+  await post(ev('SessionStart')) // a session announces itself before it edits; with no agent about, a change counts as yours after 150 ms
   seen = []; put('src/a.ts', 'one\nTWO\nthree\n')
   await new Promise((r) => setTimeout(r, 200))
   await post(ev('PostToolUse', 'Edit', 'src/a.ts', { agent_id: 'sub1', agent_type: 'Explore' }))
