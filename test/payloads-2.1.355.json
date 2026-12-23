@@ -1,0 +1,520 @@
+[
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "hook_event_name": "SessionStart",
+  "source": "startup"
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "(prompt)"
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Read",
+  "tool_input": {
+   "file_path": "C:\\repo\\src\\math.js"
+  },
+  "tool_use_id": "toolu_01H5w7QnVQi1ynLS4XnH2CHm"
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Read",
+  "tool_input": {
+   "file_path": "C:\\repo\\src\\math.js"
+  },
+  "tool_response": {
+   "type": "text",
+   "file": {
+    "filePath": "C:\\repo\\src\\math.js",
+    "content": "export function add(a, b) {\n  return a + b;\n}\n",
+    "numLines": 4,
+    "startLine": 1,
+    "totalLines": 4
+   }
+  },
+  "tool_use_id": "toolu_01H5w7QnVQi1ynLS4XnH2CHm",
+  "duration_ms": 18
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+   "file_path": "C:\\repo\\src\\math.js",
+   "old_string": "export function add(a, b) {\n  return a + b;\n}",
+   "new_string": "export function add(a, b) {\n  return a + b;\n}\n\nexport function sub(a, b) {\n  return a - b;\n}",
+   "replace_all": false
+  },
+  "tool_use_id": "toolu_01RU2AYm4omATa4yT5648W2S"
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+   "file_path": "C:\\repo\\src\\math.js",
+   "old_string": "export function add(a, b) {\n  return a + b;\n}",
+   "new_string": "export function add(a, b) {\n  return a + b;\n}\n\nexport function sub(a, b) {\n  return a - b;\n}",
+   "replace_all": false
+  },
+  "tool_response": {
+   "filePath": "C:\\repo\\src\\math.js",
+   "oldString": "export function add(a, b) {\n  return a + b;\n}",
+   "newString": "export function add(a, b) {\n  return a + b;\n}\n\nexport function sub(a, b) {\n  return a - b;\n}",
+   "originalFile": "export function add(a, b) {\n  return a + b;\n}\n",
+   "structuredPatch": [
+    {
+     "oldStart": 1,
+     "oldLines": 3,
+     "newStart": 1,
+     "newLines": 7,
+     "lines": [
+      " export function add(a, b) {",
+      "   return a + b;",
+      " }",
+      "+",
+      "+export function sub(a, b) {",
+      "+  return a - b;",
+      "+}"
+     ]
+    }
+   ],
+   "userModified": false,
+   "replaceAll": false
+  },
+  "tool_use_id": "toolu_01RU2AYm4omATa4yT5648W2S",
+  "duration_ms": 29
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+   "file_path": "C:\\repo\\src\\new.js",
+   "content": "const x = 1;\nconst y = 2;\nconst z = x + y;\n"
+  },
+  "tool_use_id": "toolu_01RDcKNJjS7v57H9dQLx3XrM"
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+   "file_path": "C:\\repo\\src\\new.js",
+   "content": "const x = 1;\nconst y = 2;\nconst z = x + y;\n"
+  },
+  "tool_response": {
+   "type": "create",
+   "filePath": "C:\\repo\\src\\new.js",
+   "content": "const x = 1;\nconst y = 2;\nconst z = x + y;\n",
+   "structuredPatch": [],
+   "originalFile": null,
+   "userModified": false
+  },
+  "tool_use_id": "toolu_01RDcKNJjS7v57H9dQLx3XrM",
+  "duration_ms": 9
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+   "command": "sed -i 's/two/TWO/' notes.txt",
+   "description": "Replace \"two\" with \"TWO\" in notes.txt"
+  },
+  "tool_use_id": "toolu_017Rjrbh2saJJptPwFL1xbee"
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+   "command": "sed -i 's/two/TWO/' notes.txt",
+   "description": "Replace \"two\" with \"TWO\" in notes.txt"
+  },
+  "tool_response": {
+   "stdout": "",
+   "stderr": "",
+   "interrupted": false,
+   "isImage": false,
+   "noOutputExpected": false
+  },
+  "tool_use_id": "toolu_017Rjrbh2saJJptPwFL1xbee",
+  "duration_ms": 710
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "NotebookEdit",
+  "tool_input": {
+   "notebook_path": "C:\\repo\\nb.ipynb",
+   "cell_id": "c1",
+   "new_source": "print(2)"
+  },
+  "tool_use_id": "toolu_018U7xXVMtg54nAvvtHGhXVz"
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "NotebookEdit",
+  "tool_input": {
+   "notebook_path": "C:\\repo\\nb.ipynb",
+   "cell_id": "c1",
+   "new_source": "print(2)"
+  },
+  "tool_response": {
+   "new_source": "print(2)",
+   "old_source": "print(2)",
+   "old_cell_type": "code",
+   "cell_type": "code",
+   "language": "python",
+   "edit_mode": "replace",
+   "cell_id": "c1",
+   "error": "",
+   "notebook_path": "C:\\repo\\nb.ipynb",
+   "original_file": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"id\": \"c1\",\n   \"metadata\": {},\n   \"source\": \"print(2)\",\n   \"outputs\": [],\n   \"execution_count\": null\n  }\n ],\n \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+   "updated_file": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"id\": \"c1\",\n   \"metadata\": {},\n   \"source\": \"print(2)\",\n   \"outputs\": [],\n   \"execution_count\": null\n  }\n ],\n \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n"
+  },
+  "tool_use_id": "toolu_018U7xXVMtg54nAvvtHGhXVz",
+  "duration_ms": 14
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Agent",
+  "tool_input": {
+   "description": "Create src/a.js",
+   "prompt": "Use the Write tool to create src/a.js containing: export const a = 1",
+   "subagent_type": "general-purpose"
+  },
+  "tool_use_id": "toolu_015Ym1E3JM4Wa6nLZVJ6TYsr"
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Agent",
+  "tool_input": {
+   "description": "Create src/a.js",
+   "prompt": "Use the Write tool to create src/a.js containing: export const a = 1",
+   "subagent_type": "general-purpose"
+  },
+  "tool_response": {
+   "isAsync": true,
+   "status": "async_launched",
+   "agentId": "ac602d6ce7b98130a",
+   "description": "Create src/a.js",
+   "resolvedModel": "claude-haiku-4-5",
+   "prompt": "Use the Write tool to create src/a.js containing: export const a = 1",
+   "outputFile": "C:\\out",
+   "canReadOutputFile": true,
+   "canContinueAgent": true
+  },
+  "tool_use_id": "toolu_015Ym1E3JM4Wa6nLZVJ6TYsr",
+  "duration_ms": 23
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "agent_id": "ac602d6ce7b98130a",
+  "agent_type": "general-purpose",
+  "hook_event_name": "SubagentStart"
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "Waiting for both subagents to complete...",
+  "background_tasks": [
+   {
+    "id": "ac602d6ce7b98130a",
+    "type": "subagent",
+    "status": "running",
+    "description": "Create src/a.js",
+    "agent_type": "general-purpose"
+   },
+   {
+    "id": "adea9f335432d8637",
+    "type": "subagent",
+    "status": "running",
+    "description": "Create src/b.js",
+    "agent_type": "general-purpose"
+   }
+  ],
+  "session_crons": []
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "agent_id": "ac602d6ce7b98130a",
+  "agent_type": "general-purpose",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+   "file_path": "C:\\repo\\src\\a.js",
+   "content": "export const a = 1"
+  },
+  "tool_use_id": "toolu_01GpMy7vpGHJiYszMwPYGqxU"
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "agent_id": "ac602d6ce7b98130a",
+  "agent_type": "general-purpose",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+   "file_path": "C:\\repo\\src\\a.js",
+   "content": "export const a = 1"
+  },
+  "tool_response": {
+   "type": "create",
+   "filePath": "C:\\repo\\src\\a.js",
+   "content": "export const a = 1",
+   "structuredPatch": [],
+   "originalFile": null,
+   "userModified": false
+  },
+  "tool_use_id": "toolu_01GpMy7vpGHJiYszMwPYGqxU",
+  "duration_ms": 22
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "b218cdaf-2481-413f-8f1c-b0970892b3dc",
+  "permission_mode": "acceptEdits",
+  "agent_id": "ac602d6ce7b98130a",
+  "agent_type": "general-purpose",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "SubagentStop",
+  "stop_hook_active": false,
+  "agent_transcript_path": "C:\\agent.jsonl",
+  "last_assistant_message": "Done! I've created the file `src/a.js` with the content `export const a = 1`.",
+  "background_tasks": [
+   {
+    "id": "ac602d6ce7b98130a",
+    "type": "subagent",
+    "status": "running",
+    "description": "Create src/a.js",
+    "agent_type": "general-purpose"
+   },
+   {
+    "id": "adea9f335432d8637",
+    "type": "subagent",
+    "status": "running",
+    "description": "Create src/b.js",
+    "agent_type": "general-purpose"
+   }
+  ],
+  "session_crons": []
+ },
+ {
+  "session_id": "63495594-2852-481f-9262-f3a6266f134b",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "ce934b5f-2fc2-4118-bbaa-7544ed972e41",
+  "hook_event_name": "SessionEnd",
+  "reason": "other"
+ },
+ {
+  "session_id": "a0427955-e8a5-4303-b7af-774efb2bee37",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "add1f183-94e1-411a-a02a-411efd94e6aa",
+  "permission_mode": "acceptEdits",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PostToolUseFailure",
+  "tool_name": "Bash",
+  "tool_input": {
+   "command": "cat no-such-file.txt",
+   "description": "Attempt to read a non-existent file (expected to fail)"
+  },
+  "tool_use_id": "toolu_01RJuhfRCvtqhQQ1F9acpX6y",
+  "error": "Exit code 1\ncat: no-such-file.txt: No such file or directory",
+  "is_interrupt": false,
+  "duration_ms": 998
+ },
+ {
+  "session_id": "a0427955-e8a5-4303-b7af-774efb2bee37",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "add1f183-94e1-411a-a02a-411efd94e6aa",
+  "permission_mode": "acceptEdits",
+  "agent_id": "a3d784233097abb51",
+  "agent_type": "general-purpose",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+   "command": "printf 'export const s = 1\\n' > src/s.js",
+   "description": "Create src/s.js file with export const s = 1"
+  },
+  "tool_use_id": "toolu_01PTQJk3hf8BkG8sxtaAtygy"
+ },
+ {
+  "session_id": "a0427955-e8a5-4303-b7af-774efb2bee37",
+  "transcript_path": "C:\\transcript.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "add1f183-94e1-411a-a02a-411efd94e6aa",
+  "permission_mode": "acceptEdits",
+  "agent_id": "a3d784233097abb51",
+  "agent_type": "general-purpose",
+  "model": "claude-haiku-4-5",
+  "context_window": {
+   "context_window_size": 200000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+   "command": "printf 'export const s = 1\\n' > src/s.js",
+   "description": "Create src/s.js file with export const s = 1"
+  },
+  "tool_response": {
+   "stdout": "",
+   "stderr": "",
+   "interrupted": false,
+   "isImage": false,
+   "noOutputExpected": false
+  },
+  "tool_use_id": "toolu_01PTQJk3hf8BkG8sxtaAtygy",
+  "duration_ms": 94
+ }
+]

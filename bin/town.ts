@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+import { existsSync, statSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import path from 'node:path'
+import { parseArgs } from 'node:util'
+import { NAME, SLUG, PORT, LINE } from '../brand.ts'
+
+const HELP = `${NAME}. ${LINE}
+
+  ${SLUG} [repo]                  open the town for a repo (default: this folder)
+  ${SLUG} [repo] --record s.jsonl also save the session
+  ${SLUG} export s.jsonl out.html one page that replays it, no install needed
+  ${SLUG} hooks [repo]            show agents: writes to that repo's .claude/settings.local.json
+  ${SLUG} hooks [repo] --remove   take them out again
+
+  --port <n>   default ${PORT}
+  --no-open    do not open the browser`
+const die = (m) => { console.error(m); process.exit(1) }
+let a
+try { a = parseArgs({ allowPositionals: true, options: { port: { type: 'string' }, record: { type: 'string' }, 'no-open': { type: 'boolean' }, remove: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } }) } catch (e) { die(`${e.message}\n\n${HELP}`) }
+const { values: v, positionals: p } = a
+if (v.help) { console.log(HELP); process.exit(0) }
+const port = v.port === undefined ? PORT : Number(v.port)
+if (!Number.isInteger(port) || port < 0 || port > 65535) die(`--port ${v.port} is not a port`)
+const repo = (d) => {
+  const dir = path.resolve(d ?? '.')
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) die(`No folder at ${dir}`)
+  try { return path.resolve(execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LC_ALL: 'C' } }).replace(/\r?\n$/, '')) }
+  catch (e) {
+    if (e.code === 'ENOENT') die(`${NAME} needs git, and there is no git on this machine's PATH.`)
+    const why = String(e.stderr ?? '')
+    if (/dubious ownership/.test(why)) die(`Git does not trust ${dir} because another user owns it. Git says:\n\n${why.trim()}`)
+    if (/must be run in a work tree/.test(why)) die(`${dir} is a bare git repo, so there are no files to build. Point ${NAME} at a checkout.`)
+    if (!/not a git repository/.test(why)) die(`Git could not read ${dir}. Git says:\n\n${why.trim() || e.message}`) // on a Mac: no command line tools yet
+    die(`${dir} is not a git repo yet.
+
+${NAME} asks git which files are yours to show, so that ignored files such as .env stay hidden.
+This makes it one. It commits nothing and sends nothing anywhere:
+
+  git init "${dir}"
+
+Add a .gitignore for anything private, then run ${SLUG} again.`)
+  }
+}
+
+if (p[0] === 'export') {
+  if (!p[1] || !p[2]) die(HELP)
+  const { exportPage } = await import('../server/export.ts')
+  let r; try { r = exportPage(p[1], p[2]) } catch (e) { die(e.message) }
+  console.log(`${r.file}  ${(r.bytes / 1e6).toFixed(1)} MB, ${r.events} events, ${r.files} files of source inside.\nAnyone with this page can read that source. Check it before you share it.`)
+} else if (p[0] === 'hooks') {
+  const { installHooks } = await import('../server/hooks.ts')
+  try { console.log(`${v.remove ? 'Removed from' : 'Written to'} ${installHooks(repo(p[1]), port, v.remove)}`) } catch (e) { die(e.message) }
+} else {
+  const root = repo(p[0])
+  const { serve } = await import('../server/index.ts')
+  const { hookFile } = await import('../server/hooks.ts')
+  const s = await serve({ root, port, record: v.record, log: (m) => console.error(m) }).catch((e) => die(e.code === 'EADDRINUSE' ? `Port ${port} is in use. Try --port ${port + 1}` : e.message))
+  const at = Number(new URL(s.url).port); let file = null
+  try { file = hookFile(at) } catch (e) { console.error(`Could not write the hook file: ${e.message}. Edits still show, agents do not.`) }
+  console.log(`${s.town.name}: ${s.town.files.size} files on walls, ${s.town.hidden} left out (binary, too big, lock files or looks private)
+
+  ${s.url}
+
+${file ? `To see your agents, start Claude Code in that repo like this:
+  claude --settings "${file}"
+or run "${SLUG} hooks" once for the repo. Edits show up either way.` : ''}
+${v.record ? `\nRecording to ${path.resolve(v.record)}. It holds the source of every file shown, so do not commit it.\n` : ''}
+Ctrl+C to stop`)
+  if (!v['no-open']) {
+    const { openPage } = await import('../server/open.ts')
+    openPage(s.url, () => console.log(`\nNo browser opened. Go to ${s.url}`))
+  }
+  const stop = async () => { await s.close(); process.exit(0) }
+  process.on('SIGINT', stop); process.on('SIGTERM', stop)
+}

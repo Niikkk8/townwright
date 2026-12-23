@@ -1,0 +1,4 @@
+# One spelling of a line end everywhere: a CRLF after the #! line stops the command from starting on macOS and Linux.
+* text=auto eol=lf
+*.gif binary
+*.png binary

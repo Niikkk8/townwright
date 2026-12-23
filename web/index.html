@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>%NAME%</title>
+<style>
+%FONTS%
+:root { --sign: #12353f; --sign-2: #1d4a55; --paper: #fdf6e3; --soft: #b9d3d2; --hot: #ffb01f; --ink: #1c1712 }
+* { box-sizing: border-box; margin: 0 }
+html, body { height: 100%; overflow: hidden; background: #a9dbe0; color: var(--paper); font: 500 15px/1.35 "Familjen Grotesk", system-ui, sans-serif; -webkit-font-smoothing: antialiased }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; outline: 0; cursor: grab } canvas:active { cursor: grabbing }
+button, input { font: inherit; color: inherit; border: 0; background: none } button { cursor: pointer; touch-action: manipulation }
+:focus-visible { outline: 3px solid var(--hot); outline-offset: 2px }
+[hidden] { display: none !important }
+.sign { background: var(--sign); border-radius: 5px }
+/* opening card */
+#open { position: fixed; left: clamp(16px, 4vw, 56px); bottom: clamp(20px, 6vh, 60px); width: min(480px, calc(100vw - 32px)); padding: 26px 28px 28px; transition: transform .45s cubic-bezier(.5, 0, .8, .4), visibility 0s .45s }
+#open h1 { font: 400 clamp(34px, 6vw, 56px)/1 "Bowlby One", Impact, sans-serif; overflow-wrap: anywhere }
+#open p { margin: 12px 0 22px; font-size: 18px; color: var(--soft); text-wrap: pretty }
+#open div { display: flex; flex-wrap: wrap; gap: 10px }
+#open button { padding: 12px 20px; border-radius: 4px; font-weight: 600; font-size: 17px; background: var(--sign-2) } #open button:hover { background: #28606d }
+#open button.go { background: var(--hot); color: var(--ink) } #open button.go:hover { background: #ffc24f }
+body.in #open { transform: translateY(calc(100% + 80px)); visibility: hidden }
+body:not(.ready) #open { visibility: hidden }
+/* crew */
+#crew { position: fixed; top: 16px; left: 16px; display: grid; gap: 4px; justify-items: start; max-width: min(420px, calc(100vw - 32px)) }
+#crew button { display: flex; align-items: center; gap: 9px; max-width: 100%; padding: 7px 13px 7px 10px; background: var(--sign); border-radius: 5px; white-space: nowrap; text-align: left } #crew button:hover, #crew .on { background: var(--sign-2) }
+#crew i { flex: none; width: 13px; height: 16px; border-radius: 50% 50% 50% 50% / 44% 44% 56% 56% } #crew b { font-weight: 700 } #crew span { overflow: hidden; text-overflow: ellipsis; color: var(--soft) }
+#nobody { position: fixed; top: 16px; left: 16px; padding: 10px 14px; max-width: 330px; color: var(--soft) } body:not(.in) #nobody { display: none }
+/* what you are looking at */
+#plate { position: fixed; left: 16px; bottom: 16px; max-width: calc(100vw - 32px); padding: 9px 18px 10px; border-radius: 5px; transform: translateY(8px); opacity: 0; transition: opacity .16s, transform .16s cubic-bezier(.2, .8, .3, 1); pointer-events: none }
+#plate.show { opacity: 1; transform: none } body:not(.in) #plate { opacity: 0 }
+#file { font: 400 21px/1.15 "Bowlby One", Impact, sans-serif; overflow-wrap: anywhere } #dir, #line { color: #ffffffc4; font-size: 14px } #line { font-variant-numeric: tabular-nums }
+#climb { position: fixed; left: 50%; top: 22px; transform: translateX(-50%); padding: 7px 14px; white-space: nowrap }
+#dot { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--paper); box-shadow: 0 0 0 1.5px #0006; display: none; pointer-events: none } body[data-mode=walk] #dot { display: block }
+body[data-mode=walk] #plate, .replay #plate { bottom: 70px }
+/* bottom bar */
+#modes { position: fixed; right: 16px; bottom: 16px; display: flex; padding: 4px; gap: 2px } #modes button { padding: 8px 13px; border-radius: 3px; font-weight: 600 } #modes button:hover { background: var(--sign-2) } #modes [aria-pressed=true] { background: var(--paper); color: var(--ink) }
+body:not(.in) #modes, body:not(.in) #crew { visibility: hidden }
+#keys { position: fixed; left: 16px; bottom: 16px; padding: 9px 14px; color: var(--soft) } #keys b { color: var(--paper); font-weight: 600 } body:not([data-mode=walk]) #keys, .touch #keys, .replay #keys { display: none }
+#tapebar { position: fixed; left: 16px; bottom: 16px; width: min(560px, calc(100vw - 480px)); display: none; align-items: center; gap: 12px; padding: 4px 16px 4px 4px } .replay.in #tapebar { display: flex }
+#play { padding: 8px 14px; border-radius: 3px; font-weight: 600; min-width: 108px; background: var(--sign-2) } #track { position: relative; flex: 1; height: 24px } #ticks i { position: absolute; top: 3px; width: 4px; height: 18px; margin-left: -2px; border-radius: 1px }
+#bar { position: absolute; inset: 0; width: 100%; height: 24px; appearance: none; cursor: pointer } #bar::-webkit-slider-runnable-track { height: 3px; background: #ffffff40 } #bar::-moz-range-track { height: 3px; background: #ffffff40 } #bar::-webkit-slider-thumb { appearance: none; width: 9px; height: 24px; margin-top: -10.5px; border-radius: 2px; background: var(--paper) } #bar::-moz-range-thumb { width: 9px; height: 24px; border: 0; border-radius: 2px; background: var(--paper) }
+/* find */
+#find { position: fixed; inset: 0; display: grid; place-items: start center; padding: 14vh 16px 0; background: #0b242c59 } #find > div { width: min(560px, 100%); padding: 8px } #q { width: 100%; padding: 12px 14px; font-size: 20px; outline: 0; background: var(--sign-2); border-radius: 3px } #q::placeholder { color: var(--soft) }
+#hits { display: grid; margin-top: 6px } #hits button { display: flex; gap: 10px; align-items: baseline; padding: 9px 14px; border-radius: 3px; text-align: left; overflow: hidden; white-space: nowrap } #hits span { color: var(--soft); overflow: hidden; text-overflow: ellipsis } #hits .on, #hits button:hover { background: var(--sign-2) } #none { padding: 12px 14px; color: var(--soft) }
+#trouble { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); padding: 10px 16px; background: #a52f2a; border-radius: 5px }
+#pad { display: none } .touch.in[data-mode=walk] #pad { display: block } #stick { position: fixed; left: 22px; bottom: 84px; width: 104px; height: 104px; border-radius: 50%; background: #12353f99; touch-action: none } #stick i { position: absolute; inset: 28px; border-radius: 50%; background: var(--paper) } #rise { position: fixed; right: 20px; bottom: 84px; display: grid; gap: 8px } #rise button { padding: 14px 16px; background: var(--sign); border-radius: 5px; font-weight: 600; touch-action: none; user-select: none }
+@media (max-width: 760px) { #modes .wide { display: none } body #plate, .replay #plate { bottom: 68px } .replay[data-mode=follow] #plate { bottom: 122px } .touch[data-mode=walk] #plate { bottom: 204px } #tapebar { width: calc(100vw - 32px); bottom: 68px } .touch[data-mode=walk] #tapebar { display: none !important } #modes { left: 16px; justify-content: space-between } #open { padding: 20px } }
+@media (prefers-reduced-motion: reduce) { #open, #plate { transition: none } }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="3D town made of the source files"></canvas>
+<div id="dot"></div>
+<div id="open" class="sign"><h1 id="repo"></h1><p id="lead"></p><div><button id="watch" class="go"></button><button id="walk">Walk around</button></div></div>
+<div id="crew"></div>
+<div id="nobody" class="sign" hidden>No agents here yet. Start Claude Code in this repo with the command in your terminal.</div>
+<div id="climb" class="sign" hidden></div>
+<div id="plate"><div id="dir"></div><div id="file"></div><div id="line"></div></div>
+<div id="keys" class="sign"><b>WASD</b> walk, <b>Shift</b> run, <b>mouse</b> look, <b>Esc</b> free the mouse</div>
+<div id="tapebar" class="sign"><button id="play">Pause</button><div id="track"><div id="ticks"></div><input id="bar" type="range" min="0" step="0.1" value="0" aria-label="Position in the session"></div></div>
+<div id="modes" class="sign"><button data-mode="follow" title="F">Follow</button><button data-mode="walk" title="W">Walk</button><button data-mode="map" title="M">Map</button><button id="findbtn" title="/">Find a file</button><button id="mute" class="wide" title="N">Sound on</button></div>
+<div id="pad"><div id="stick"><i></i></div><div id="rise"><button id="up">Up</button><button id="down">Down</button></div></div>
+<div id="find" hidden><div class="sign"><input id="q" placeholder="File name" autocomplete="off" spellcheck="false" aria-label="Find a file"><div id="hits"></div><p id="none" hidden>No file with that name.</p></div></div>
+<div id="trouble" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

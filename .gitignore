@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-model/
+demo/
+shots/
+recordings/
+*.log
+__pycache__/

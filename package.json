@@ -1,0 +1,35 @@
+{
+  "name": "townwright",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Your repo as a town you can walk through, while Claude Code builds it.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "townwright": "dist/town.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "tsx bin/town.ts",
+    "build": "tsx scripts/build.ts",
+    "prepare": "tsx scripts/build.ts",
+    "test": "node --import tsx --test test/attack.test.ts test/deny.test.ts test/server.test.ts test/watch.test.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "name": "tsx scripts/name.ts"
+  },
+  "devDependencies": {
+    "@fontsource/bowlby-one": "^5.3.1",
+    "@fontsource/familjen-grotesk": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0",
+    "tsx": "^4.23.18"
+  },
+  "files": [
+    "dist-model",
+    "dist/send.mjs",
+    "dist/town.js"
+  ]
+}

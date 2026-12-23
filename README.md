@@ -1,0 +1,58 @@
+# Townwright
+
+Your repo as a town. When Claude Code edits a file, you watch the new lines go up on the building.
+
+![A town built from this project's own source. A subagent puts up a new file, line by line.](docs/town.gif)
+
+Every folder is a district, every file is a building, and the front of each building is its source. Fly down and read it.
+
+## Run it
+
+    npx townwright /path/to/your/repo
+
+Node 20 or newer, and a git repo. It opens in your browser.
+
+Edits show up straight away. To see who made them, start Claude Code in that repo with the `claude --settings "..."` line the command prints. Subagents get their own figure. That line changes nothing in your repo.
+
+To set it once for a repo instead:
+
+    npx townwright hooks /path/to/your/repo            # writes .claude/settings.local.json there
+    npx townwright hooks /path/to/your/repo --remove
+
+## Look around
+
+- **Follow** (F) goes with whoever is building. Click a name to stay with one.
+- **Whole town** (M). Drag to turn, scroll to zoom.
+- **Fly** (WASD, drag to look, Q and E for down and up, Shift for speed).
+- Point at a folder to light it up. Click a folder or a building to go there.
+- **Day, dusk, night** (N). Sound is off until you turn it on.
+
+Green lines are new. A building's colour comes from its folder, its shade from the kind of file. People with parcels walk along real imports, from the imported file to the one that needs it (JavaScript, TypeScript, CSS, Vue and Svelte).
+
+## Share a session
+
+    npx townwright /path/to/repo --record session.jsonl
+    npx townwright export session.jsonl town.html
+
+`town.html` replays the session in any browser with nothing to install. **It contains the source of every file shown.** Share it only if you would share the repo.
+
+## What leaves your machine
+
+Nothing. The server listens on 127.0.0.1, refuses other sites and makes no model calls. Hooks send Claude Code's events to that server, which keeps the path, tool name and agent id and drops the rest.
+
+Ignored files, `.env` files, keys and credentials get no building, and lines that look like secrets are hidden. That is pattern matching. It will miss some, so check before you share a recording.
+
+## Limits
+
+- The typing is an animation. Claude Code reports an edit once it is done.
+- You cannot edit code in it.
+- Agents are shown for Claude Code only. Edits from any other tool still appear, without a name.
+- Files over 5,000 lines or 1 MB, lock files and binaries get no building. Lines are cut at 110 characters.
+- An edit made through a shell command goes to the agent whose command was open. If two were open, nobody is shown.
+- A brand new folder gets its own ground after you press "Rebuild the town".
+- Run on Windows 11 only so far. It is written for macOS and Linux too, but has not been run there yet.
+- On Linux a very large repo can run out of file watches. It then looks for changes every 2 seconds and tells you which setting to raise.
+
+## Licence
+
+MIT. Includes three.js (MIT) and the fonts JetBrains Mono and Familjen Grotesk (SIL Open Font License).

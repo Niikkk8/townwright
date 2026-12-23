@@ -1,0 +1,31 @@
+// One html file: the built page plus a gzipped recording. No server, no network.
+import { readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { gzipSync } from 'node:zlib'
+import { fileURLToPath } from 'node:url'
+import { isDenied, maskLines } from './deny.ts'
+const DIST = fileURLToPath(new URL('../dist-model/', import.meta.url))
+// A recording may be old, edited or made by an earlier version, so everything is checked again here and only known fields are kept.
+const S = (v) => (typeof v === 'string' ? v : null), N = (v) => (Number.isFinite(v) ? v : 0), show = (p) => typeof p === 'string' && !isDenied(p), text = (l, p) => maskLines((Array.isArray(l) ? l : []).map(String), p)
+const agent = (m) => ({ id: S(m.id), kind: S(m.kind), state: S(m.state), path: show(m.path) ? m.path : null, ...(show(m.soon) ? { soon: m.soon } : {}) })
+export function clean(m) {
+  const t = N(m?.t), path = m?.path
+  if (m?.type === 'agent') return { t, type: 'agent', ...agent(m) }
+  if (m?.type === 'leave') return { t, type: 'leave', id: S(m.id) }
+  if (m?.type === 'gone' && show(path)) return { t, type: 'gone', path, by: S(m.by) }
+  if (m?.type === 'edit' && show(path)) return { t, type: 'edit', path, by: S(m.by), created: !!m.created, bulk: !!m.bulk, total: N(m.total), hunks: (m.hunks ?? []).map((h) => ({ at: N(h.at), del: N(h.del), add: text(h.add, path) })) }
+  return null
+}
+const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; base-uri 'none'; form-action 'none'">` // the page cannot call out, whatever is in it
+export function exportPage(tape, out) {
+  let first, rest; try { [first, ...rest] = readFileSync(tape, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch (e) { throw new Error(e.code === 'ENOENT' ? `No file at ${tape}` : `${tape} is not a recording`) }
+  if (first?.type !== 'town' || !Array.isArray(first.files)) throw new Error(`${tape} is not a recording`)
+  const town = { type: 'town', v: 1, name: S(first.name) ?? 'repo', files: first.files.filter((f) => show(f.path)).map((f) => ({ path: f.path, lines: text(f.lines, f.path) })), agents: (first.agents ?? []).map(agent) }, events = rest.map(clean).filter(Boolean)
+  const data = gzipSync(JSON.stringify({ town, events }), { level: 9 }).toString('base64')
+  const js = readFileSync(DIST + 'app.js', 'utf8').replaceAll('</script', '<\\/script')
+  const html = readFileSync(DIST + 'index.html', 'utf8')
+    .replace(/<meta charset[^>]*>/i, (m) => m + CSP)
+    .replace('<script src="/app.js"></script>', () => `<script type="application/gzip" id="tape">${data}</script>\n<script>${js}</script>`)
+  writeFileSync(out, html)
+  return { file: path.resolve(out), bytes: Buffer.byteLength(html), events: events.length, files: town.files.length }
+}
