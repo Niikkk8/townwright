@@ -18,6 +18,12 @@ writeFileSync(at(DIST + 'index.html'), readFileSync(at(SRC + 'index.html'), 'utf
 // the licences of what ends up inside the page
 const LIC = [['three.js', 'three/LICENSE'], ...[...new Set(FONTS.map((f) => f[2]))].map((p) => [p, `@fontsource/${p}/LICENSE`])]
 writeFileSync(at(DIST + 'licenses.txt'), LIC.map(([n, p]) => `==== ${n}\n\n${readFileSync(at('node_modules/' + p), 'utf8').trim()}\n`).join('\n') + `\n==== 3D models\n\n${readFileSync(at('assets/CREDITS.md'), 'utf8').trim()}\n`)
+// the tapestry: its own script, put inside its page when the page is asked for
+if (DIST === 'dist-model/') {
+  const t = await build({ entryPoints: [fileURLToPath(at('tapestry/main.ts'))], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, legalComments: 'none' })
+  writeFileSync(at(DIST + 'tapestry.js'), `/*! three.js, MIT, (c) three.js authors */\n${t.outputFiles[0].text}`)
+  writeFileSync(at(DIST + 'tapestry.html'), readFileSync(at('tapestry/index.html'), 'utf8').replace('%FONTS%', () => css))
+}
 // the program: one file for Node, and the hook beside it. Both are as far from the package's root as their source is, so that
 // '../dist-model/' and '../assets/' mean the same place in the source and in the package.
 const node = { bundle: true, format: 'esm', platform: 'node', target: 'node20' }

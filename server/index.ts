@@ -6,6 +6,7 @@ import { createWriteStream, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Town } from './town.ts'
+import { tapestryPage } from './tapestry.ts'
 
 const DIST = fileURLToPath(new URL('../dist-model/', import.meta.url))
 const PAGES = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'] }
@@ -49,6 +50,10 @@ export async function serve({ root, port, record = null, watch, log = () => {} }
       clients.add(res)
       const beat = setInterval(() => res.write(': hi\n\n'), 20000)
       return req.on('close', () => { clearInterval(beat); clients.delete(res) })
+    }
+    if (url === '/tapestry') {
+      // asked for on purpose, so it is made from the history as it is now
+      try { return end(200, tapestryPage(town.root).html, 'text/html; charset=utf-8') } catch (e) { log(e.message); return end(500, 'No tapestry. Run: npm run build') }
     }
     const page = PAGES[url]
     if (!page) return end(404)

@@ -38,6 +38,19 @@ Green lines are new. A building's colour comes from its folder. Its shade, shop 
 
 Pictures and films show folder and file names, and a close view shows source. Look before you send one.
 
+## The tapestry
+
+    npx townwright tapestry /path/to/your/repo
+
+Your git history, embroidered. One scene for each commit (or for each stretch, when there are many), sewn as you watch on a long
+cloth hung by candlelight: castles for new work, a dragon for a fix (moon and stars if it was done at night), a fleet for a
+release, a host of strangers when a lock file grows, and along the lower border, under their own names, the files that were
+deleted. The words under each scene quote the real commit.
+
+**Film** plays it from the start and saves a video with sound. **Picture** saves the whole cloth as one long JPEG. It is a single
+offline html file, also reachable from the town's **Tapestry** button. It reads commit subjects, dates, first names, file names
+and line counts, never file contents. Look before you send it.
+
 ## Share a session
 
     npx townwright /path/to/repo --record session.jsonl

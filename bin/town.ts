@@ -9,6 +9,7 @@ const HELP = `${NAME}. ${LINE}
 
   ${SLUG} [repo]                  open the town for a repo (default: this folder)
   ${SLUG} [repo] --record s.jsonl also save the session
+  ${SLUG} tapestry [repo] [out.html]  its history, embroidered: one page that sews itself
   ${SLUG} export s.jsonl out.html one page that replays it, no install needed
   ${SLUG} hooks [repo]            show agents: writes to that repo's .claude/settings.local.json
   ${SLUG} hooks [repo] --remove   take them out again
@@ -48,6 +49,14 @@ if (p[0] === 'export') {
   const { exportPage } = await import('../server/export.ts')
   let r; try { r = exportPage(p[1], p[2]) } catch (e) { die(e.message) }
   console.log(`${r.file}  ${(r.bytes / 1e6).toFixed(1)} MB, ${r.events} events, ${r.files} files of source inside.\nAnyone with this page can read that source. Check it before you share it.`)
+} else if (p[0] === 'tapestry') {
+  const { tapestryPage } = await import('../server/tapestry.ts')
+  const root = repo(p[1]), out = path.resolve(p[2] ?? `${path.basename(root)}-tapestry.html`)
+  let r; try { r = tapestryPage(root) } catch (e) { die(e.message) }
+  const { writeFileSync } = await import('node:fs')
+  try { writeFileSync(out, r.html) } catch (e) { die(`Cannot write ${out}: ${e.message}`) }
+  console.log(`${out}  ${r.commits} commits.\nIt shows commit subjects, file names and first names. Read them before you send it.`)
+  if (!v['no-open']) { const { openPage } = await import('../server/open.ts'); const { pathToFileURL } = await import('node:url'); openPage(pathToFileURL(out).href, () => console.log(`Open it in a browser: ${out}`)) }
 } else if (p[0] === 'hooks') {
   const { installHooks } = await import('../server/hooks.ts')
   try { console.log(`${v.remove ? 'Removed from' : 'Written to'} ${installHooks(repo(p[1]), port, v.remove)}`) } catch (e) { die(e.message) }
