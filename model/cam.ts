@@ -22,7 +22,7 @@ export class Cam {
     const at = Math.max(0, j ? j.at : a.row0 ?? 6), r = b.rows[Math.min(at, b.rows.length - 1)], L = b.lot
     if (j && j.cols === undefined) j.cols = clamp(Math.max(0, ...j.m.hunks.flatMap((h) => h.add.map((s) => s.length))), 34, 90)
     if (j) a.cols = j.cols
-    const tallScreen = this.cam.aspect < 1, wide = Math.min((a.cols ?? 50) * CELL, tallScreen ? 1.9 : 9), half = Math.tan(((tallScreen ? 50 : 38) * Math.PI) / 360) * this.cam.aspect, far = clamp((wide + (tallScreen ? 0.4 : 1.8)) / (2 * half), 4.1, tallScreen ? 7 : 5.4) // a phone gets the start of each line, large
+    const tallScreen = this.cam.aspect < 1, wide = Math.min((a.cols ?? 50) * CELL, tallScreen ? 1.9 : 9), half = Math.tan(((tallScreen ? 50 : 38) * Math.PI) / 360) * this.cam.aspect, far = clamp((wide + (tallScreen ? 0.4 : 2.6)) / (2 * half), tallScreen ? 4.1 : 4.9, tallScreen ? 7 : 6.4) // a phone gets the start of each line, large
     uni.clear.value = 6.5; this.side += dt; const sway = Math.sin(this.side * 0.22) * 0.35, x = L.x + (r?.x ?? 0.3) + wide / 2 + (tallScreen ? 0 : 0.5), y = L.y + (r?.y ?? 0.6), z = L.z + (r?.z ?? 0)
     P.set(x + sway, Math.max(y + 0.75, L.y + 1.4), z + far); T.set(x + sway * 0.3, Math.max(y + 0.25, L.y + 0.9), z); return 1.1
   }

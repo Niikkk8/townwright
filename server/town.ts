@@ -1,6 +1,6 @@
 // The truth about one repo: what may be shown, what changed, who did it. Emits small messages; never raw payloads.
 import { closeSync, openSync, realpathSync, statSync, watch } from 'node:fs'
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import { GIT, cleanEvent, isDenied, listFiles, nfc, readSafe, safeRel } from './deny.ts'
@@ -21,6 +21,23 @@ const BULK = 25 // more files than this at once is a branch switch or a formatte
 
 // /tmp on macOS and 8.3 names on Windows are other spellings of the same folder. The file itself may not exist yet.
 const real = (f) => { try { return path.join(realpathSync.native(path.dirname(f)), path.basename(f)) } catch { return f } }
+
+// When each file arrived, in seconds, from git's history; renames keep the older date. Files not committed yet have none.
+function bornDates(root) {
+  const born = new Map()
+  try {
+    const out = execFileSync('git', [...GIT(root), '-c', 'log.showSignature=false', 'log', '--reverse', '--no-merges', '-M', '--diff-filter=AR', '--name-status', '-z', '--format=%x01%at'], { encoding: 'utf8', maxBuffer: 64e6, timeout: 8000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    let t = 0
+    const parts = out.split('\0')
+    for (let i = 0; i < parts.length; i++) {
+      const s = parts[i].replace(/^\n+/, '')
+      if (s[0] === '\x01') { const [at, ...rest] = s.slice(1).split('\n'); t = Number(at); if (rest.join('')) parts.splice(i + 1, 0, rest.join('\n')); continue }
+      if (s[0] === 'A') born.set(nfc(parts[++i] ?? ''), t)
+      else if (s[0] === 'R') { const from = nfc(parts[++i] ?? ''), to = nfc(parts[++i] ?? ''); born.set(to, born.get(from) ?? t) }
+    }
+  } catch {} // no commits yet, or a history too long to read in time: the town still builds, without dates
+  return born
+}
 
 export class Town extends EventEmitter {
   constructor(root, { hide = null } = {}) { // hide: absolute path of our own recording
@@ -50,10 +67,11 @@ export class Town extends EventEmitter {
       this.ignored.set(f, false)
     }
     this.hidden = hidden
+    this.born = bornDates(this.root)
     return this
   }
   snapshot() {
-    return { type: 'town', v: 1, name: this.name, files: [...this.files].map(([p, lines]) => ({ path: p, lines })), agents: [...this.agents.values()] }
+    return { type: 'town', v: 1, name: this.name, files: [...this.files].map(([p, lines]) => ({ path: p, lines, ...(this.born?.has(p) ? { born: this.born.get(p) } : {}) })), agents: [...this.agents.values()] }
   }
   say(m) { this.emit('message', m) }
 

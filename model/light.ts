@@ -34,7 +34,7 @@ export function white({ color = 0xffffff, common = '', vert = '', begin = '', fr
         float sky = ${moving ? 'mix(1., skyAt(vP + vec3(0., .5, 0.), vec3(0., 1., 0.)), .6)' : 'skyAt(vP, normalize(vNw))'};
         float back = (1. - abs(vNw.y)) * .10 * (1. - sky * .6);
         float cloud = smoothstep(.48, .72, texture2D(nz, (vP.xz + vP.y * .6) * .0032 + now * vec2(.0042, .0016)).r); // clouds drift over
-        outgoingLight = reflectedLight.directDiffuse * mix(1., sky, .3) * (1. - .42 * cloud) + reflectedLight.indirectDiffuse * sky * sky + diffuseColor.rgb * vec3(1., .93, .85) * back;
+        outgoingLight = reflectedLight.directDiffuse * mix(1., sky, .3) * (1. - .2 * cloud) + reflectedLight.indirectDiffuse * sky * sky + diffuseColor.rgb * vec3(1., .93, .85) * back;
         { vec2 q = (vP.xz - hmAt.xy) * hmAt.zw; vec3 near = texture2D(tint, q).rgb; float low = exp(-max(0., vP.y - hmap(2, vP.xz) * .5 - 1.) / 7.) * (1. - abs(vNw.y) * .6);
           outgoingLight += diffuseColor.rgb * near * low * sky * mix(.07, .055, night); // the ground lends its colour to the walls
           if (night > 0.) { vec3 l = vec3(0.); for (int i = 0; i < 5; i++) { vec3 d = lamps[i].xyz - vP; float r = length(d) / max(.01, lamps[i].w); l += vec3(1., .80, .54) * (.45 + .55 * max(0., dot(normalize(d), normalize(vNw)))) * pow(max(0., 1. - r * r), 2.) * step(.01, lamps[i].w); }
@@ -47,14 +47,14 @@ export function white({ color = 0xffffff, common = '', vert = '', begin = '', fr
   return m
 }
 const X = new THREE.Color(), SKIES = [
-  { up: 0xdcebf5, low: 0xd2ccbc, soft: 1.95, sun: 0xfff4e4, hard: 2.95, fog: 0xcfe0e6, lit: 0, deep: 0x86b4c4, shoal: 0xbfe0d8, x: -0.62, y: 0.66 },
+  { up: 0xcfe2f7, low: 0xd0c2a8, soft: 1.95, sun: 0xffeccc, hard: 3.3, fog: 0xcfe0e6, lit: 0, deep: 0x5f9fbd, shoal: 0xa8e0d6, x: -0.62, y: 0.68 },
   { up: 0xe9dcea, low: 0xf2cdb2, soft: 2.0, sun: 0xffd9b4, hard: 2.9, fog: 0xf3d2bf, lit: 0.42, deep: 0x9fb0cf, shoal: 0xf0cdb8, x: -0.8, y: 0.5 },
   { up: 0xa9b1cf, low: 0x5a5566, soft: 0.98, sun: 0xaebfe8, hard: 0.75, fog: 0x24304c, lit: 1, deep: 0x4a6590, shoal: 0x7fa3b4, x: -0.5, y: 0.7 }]
 export class Light {
   constructor(renderer, scene) {
     this.r = renderer; this.scene = scene; scene.background = new THREE.Color(SKY.fog); scene.fog = new THREE.Fog(SKY.fog, 90, 420)
     this.hemi = new THREE.HemisphereLight(0xdfe9f7, 0xc6c4c4, 2.0); this.sun = new THREE.DirectionalLight(SKY.sun, 2.75); this.dir = new THREE.Vector3(-0.62, 0.66, 0.5).normalize()
-    const s = this.sun; s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.bias = -0.00025; s.shadow.radius = 3; scene.add(this.hemi, s, s.target)
+    const s = this.sun; s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.bias = -0.00025; s.shadow.radius = 3; s.shadow.intensity = 0.68; scene.add(this.hemi, s, s.target)
     const rt = (n) => new THREE.WebGLRenderTarget(n, n, { type: THREE.HalfFloatType, depthBuffer: n === 1024 })
     this.h = rt(1024); this.b = [rt(512), rt(256), rt(128)]; this.t = [rt(512), rt(256), rt(128)]; uni.hm.value = this.b.map((b) => b.texture)
     this.top = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 400)

@@ -20,7 +20,7 @@ const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'no
 export function exportPage(tape, out) {
   let first, rest; try { [first, ...rest] = readFileSync(tape, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch (e) { throw new Error(e.code === 'ENOENT' ? `No file at ${tape}` : `${tape} is not a recording`) }
   if (first?.type !== 'town' || !Array.isArray(first.files)) throw new Error(`${tape} is not a recording`)
-  const town = { type: 'town', v: 1, name: S(first.name) ?? 'repo', files: first.files.filter((f) => show(f.path)).map((f) => ({ path: f.path, lines: text(f.lines, f.path) })), agents: (first.agents ?? []).map(agent) }, events = rest.map(clean).filter(Boolean)
+  const town = { type: 'town', v: 1, name: S(first.name) ?? 'repo', files: first.files.filter((f) => show(f.path)).map((f) => ({ path: f.path, lines: text(f.lines, f.path), ...(N(f.born) > 0 ? { born: N(f.born) } : {}) })), agents: (first.agents ?? []).map(agent) }, events = rest.map(clean).filter(Boolean)
   const data = gzipSync(JSON.stringify({ town, events }), { level: 9 }).toString('base64')
   const js = readFileSync(DIST + 'app.js', 'utf8').replaceAll('</script', '<\\/script')
   const html = readFileSync(DIST + 'index.html', 'utf8')

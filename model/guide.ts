@@ -45,7 +45,7 @@ export class Guide {
   }
   frame(dt) { // names float over the front edge of their folder, big folders first, never on top of each other
     const { cam, town } = this, high = cam.position.y - town.groundAt(cam.position.x, cam.position.z), show = high > 19, w = innerWidth - this.room(), h = innerHeight, used = [], want = this.over && (this.from !== 'town' || show) ? 1 : 0; this.hot += (want - this.hot) * (1 - Math.exp(-dt * 9)); uni.hotK.value = this.hot
-    for (const c of ['head', 'crew', 'dock']) { const r = $(c).getBoundingClientRect(); if (r.width) used.push([r.left, r.top, r.right, r.bottom]) }
+    for (const c of ['head', 'crew', 'dock', 'changes', 'when']) { const r = $(c).getBoundingClientRect(); if (r.width) used.push([r.left, r.top, r.right, r.bottom]) }
     const f = h / (2 * Math.tan((cam.fov * Math.PI) / 360)), list = this.names ?? [], at = (x, y, z) => { V.set(x, y, z).project(cam); return V.z < 1 ? [((V.x + 1) / 2) * innerWidth, ((1 - V.y) / 2) * h] : null }
     for (const x of list) { const n = x.n, d = V.set(n.x + n.w / 2, n.y, n.z).distanceTo(cam.position); x.big = (n.w * f) / d; x.see = show && (n.depth < 2 || x.big > x.w * 0.8 || (n.hue !== n.up.hue && x.big > 24)) && !(n.sign && (n.sign.h * f) / d > 26 && n.depth > 1) }
     const own = (x) => (this.over && (x.n === this.over || x.n.up === this.over) ? 1 : 0), top = (x) => (x.n.depth < 2 ? 0 : x.n.hue !== x.n.up.hue ? 1 : x.n.depth), clear = (r) => r[0] > 4 && r[2] < w - 4 && r[1] > 4 && r[3] < h - 4 && !used.some((u) => r[0] < u[2] + 3 && r[2] > u[0] - 3 && r[1] < u[3] + 2 && r[3] > u[1] - 2)

@@ -1,0 +1,26 @@
+# 3D models
+
+Every model in this folder is by Kenney (https://kenney.nl) and is **CC0 1.0** (public domain,
+https://creativecommons.org/publicdomain/zero/1.0/). No credit is required; it is given anyway.
+
+Each pack was downloaded on 24 December 2026 from Kenney's own account on OpenGameArt. The licence was read
+on the pack's page and in the `License.txt` inside the download. Only the `.glb` files the town uses, and the
+palette pictures they point to, are copied here, unchanged.
+
+| Folder | Pack | Source page | Licence |
+| --- | --- | --- | --- |
+| `mod/` | Modular Buildings | https://opengameart.org/content/modular-buildings | CC0 |
+| `kit/` | Building Kit | https://opengameart.org/content/building-kit | CC0 |
+| `com/` | City Kit (Commercial) 2.1 | https://opengameart.org/content/city-kit-commercial | CC0 |
+| `sub/` | City Kit (Suburban) 2.0 | https://opengameart.org/content/city-kit-suburban | CC0 |
+| `ind/` | City Kit (Industrial) 2.0 | https://opengameart.org/content/city-kit-industrial | CC0 |
+| `roads/` | City Kit (Roads) 2.2 | https://opengameart.org/content/city-kit-roads | CC0 |
+| `fac/` | Factory Kit | https://opengameart.org/content/factory-kit | CC0 |
+| `car/` | Car Kit 3.1 | https://opengameart.org/content/car-kit | CC0 |
+| `town/` | Fantasy Town Kit 2.0 | https://opengameart.org/content/fantasy-town-kit | CC0 |
+| `sea/` | Watercraft Kit | https://opengameart.org/content/watercraft-kit | CC0 |
+| `nat/` | Nature Kit 2.1 | https://opengameart.org/content/nature-kit | CC0 |
+| `chr/` | Mini Characters 2.0 | https://opengameart.org/content/mini-characters | CC0 |
+
+`scripts/bake.ts` turns these into the data built into the page. Colours of walls, trim, awnings, roofs and
+foliage are painted by the town; the shapes are not changed.

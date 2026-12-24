@@ -1,4 +1,4 @@
-// The 30 s launch film, from the recorded Stray session. It opens on code going in, and cuts instead of flying.
+// The 30 s launch film, from the recorded Stray session. It opens on code going in, shows the building site and the streets, and cuts instead of flying.
 // npx tsx scripts/film.ts <exported page as a file: URL> out.mp4 [w h]
 import { spawn } from 'node:child_process'
 import { open } from './browser.ts'
@@ -27,10 +27,24 @@ const cut = async (file) => {
 }
 const town = (zoom, az) => p.evaluate(([zoom, az]) => { town.act.map(); town.eye.zoom = zoom; town.eye.az = az; town.eye.cut = true }, [zoom, az])
 const drift = () => { town.eye.zoom -= 0.0004; town.eye.az += 0.0005 }
+// a camera of our own that glides from one [from, look at] to another, measured from a building's front left corner
+const glide = async (file, s, a, b) => {
+  await p.evaluate(([file, s, a, b]) => {
+    const h = [...town.town.houses.values()].find((h) => h.path.endsWith(file)), o = [h.lot.x, h.lot.y, h.lot.z]
+    window.glide = (t) => {
+      const k = Math.min(1, t / s), v = a.map((x, i) => x + (b[i] - x) * k + o[i % 3]), e = town.eye
+      town.act.free(); e.p.set(v[0], v[1], v[2]); e.pv.set(0, 0, 0); e.yaw = Math.atan2(v[0] - v[3], v[2] - v[5]); e.pitch = Math.atan2(v[4] - v[1], Math.hypot(v[3] - v[0], v[5] - v[2]))
+    }
+    window.glide(0)
+  }, [file, s, a, b])
+  await roll(s, (t) => window.glide(t))
+}
 await p.evaluate(() => { town.tape.playing = true })
-await cut('notes.ts'); await roll(6)
-await town(1, -0.05); await roll(4, drift)
-await cut('moods.mjs'); await roll(9)
+await cut('notes.ts'); await roll(5.5)
+await town(0.5, -0.12); await roll(2.5, drift)
+await cut('moods.mjs'); await roll(4.5)
+await glide('moods.mjs', 4.5, [10.5, 6.5, 9.5, 2.2, 2.6, -1], [-3.5, 4.6, 8.5, 2.6, 2.4, -1])
 await cut('server.ts'); await roll(4)
-await town(1, 0.3); await roll(1.5, drift); await p.evaluate(() => { town.time(1) }); await roll(2, drift); await p.evaluate(() => town.time(2)); await roll(3.5, (t) => { town.eye.zoom -= 0.0003; town.eye.az += 0.0005; document.getElementById('end').style.opacity = Math.min(1, Math.max(0, (t - 0.8) * 2)) })
+await glide('behaviour/notes.ts', 3, [-12, 8.5, 13.5, 2, 1.5, -2], [-4.5, 7, 12, 6, 1.5, -2])
+await town(0.62, 0.3); await roll(1, drift); await p.evaluate(() => { town.time(1) }); await roll(2, drift); await p.evaluate(() => town.time(2)); await roll(3, (t) => { town.eye.zoom -= 0.0003; town.eye.az += 0.0005; document.getElementById('end').style.opacity = Math.min(1, Math.max(0, (t - 0.6) * 2)) })
 ff.stdin.end(); await new Promise((r) => ff.on('close', r)); console.log(out, n / FPS, 's'); await b.close()

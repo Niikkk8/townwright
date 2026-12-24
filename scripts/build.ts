@@ -3,10 +3,13 @@ import { build } from 'esbuild'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { NAME } from '../brand.ts'
+import { kit } from './bake.ts'
 const at = (p) => new URL('../' + p, import.meta.url)
 const SRC = process.argv[2] === 'paint' ? 'web/' : 'model/', DIST = process.argv[2] === 'paint' ? 'dist/' : 'dist-model/' // the first, painted look is kept until this one is approved
 mkdirSync(at(DIST), { recursive: true })
-const r = await build({ entryPoints: [fileURLToPath(at(SRC + 'main.ts'))], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, legalComments: 'none' })
+// the models, baked into the script (see bake.ts)
+const models = { name: 'kit', setup: (b) => { b.onResolve({ filter: /^virtual:kit$/ }, () => ({ path: 'kit', namespace: 'kit' })); b.onLoad({ filter: /./, namespace: 'kit' }, () => ({ contents: JSON.stringify(kit()), loader: 'json' })) } }
+const r = await build({ plugins: [models], entryPoints: [fileURLToPath(at(SRC + 'main.ts'))], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, legalComments: 'none' })
 // top level await needs a module, a plain script tag needs a function
 writeFileSync(at(DIST + 'app.js'), `/*! three.js, MIT, (c) three.js authors */\n(async()=>{${r.outputFiles[0].text}})()`)
 const FONTS = [...(process.argv[2] === 'paint' ? [['Bowlby One', 400, 'bowlby-one']] : []), ['JetBrains Mono', 600, 'jetbrains-mono'], ['Familjen Grotesk', 400, 'familjen-grotesk'], ['Familjen Grotesk', 600, 'familjen-grotesk'], ['Familjen Grotesk', 700, 'familjen-grotesk']]
@@ -14,7 +17,7 @@ const css = FONTS.map(([n, w, p]) => `@font-face{font-family:"${n}";font-weight:
 writeFileSync(at(DIST + 'index.html'), readFileSync(at(SRC + 'index.html'), 'utf8').replaceAll('%NAME%', NAME).replace('%FONTS%', () => css))
 // the licences of what ends up inside the page
 const LIC = [['three.js', 'three/LICENSE'], ...[...new Set(FONTS.map((f) => f[2]))].map((p) => [p, `@fontsource/${p}/LICENSE`])]
-writeFileSync(at(DIST + 'licenses.txt'), LIC.map(([n, p]) => `==== ${n}\n\n${readFileSync(at('node_modules/' + p), 'utf8').trim()}\n`).join('\n'))
+writeFileSync(at(DIST + 'licenses.txt'), LIC.map(([n, p]) => `==== ${n}\n\n${readFileSync(at('node_modules/' + p), 'utf8').trim()}\n`).join('\n') + `\n==== 3D models\n\n${readFileSync(at('assets/CREDITS.md'), 'utf8').trim()}\n`)
 // the program: one file for Node, and the hook beside it. Both are as far from the package's root as their source is, so that
 // '../dist-model/' and '../assets/' mean the same place in the source and in the package.
 const node = { bundle: true, format: 'esm', platform: 'node', target: 'node20' }

@@ -27,7 +27,16 @@ To set it once for a repo instead:
 - Point at a folder to light it up. Click a folder or a building to go there.
 - **Day, dusk, night** (N). Sound is off until you turn it on.
 
-Green lines are new. A building's colour comes from its folder, its shade from the kind of file. People with parcels walk along real imports, from the imported file to the one that needs it (JavaScript, TypeScript, CSS, Vue and Svelte).
+Green lines are new. A building's colour comes from its folder. Its shade, shop front, windows and roof come from the kind of file, and a file being edited gets scaffolding and a crane. People with parcels walk along real imports, from the imported file to the one that needs it (JavaScript, TypeScript, CSS, Vue and Svelte).
+
+## Show it off
+
+- **Grow** (G) puts the town up again, file by file, in the order git first saw them.
+- **Film** saves that as a video (MP4 or WebM, whichever the browser can record).
+- **Postcard** (P) saves the view as a picture with the file count, line count and what this session changed.
+- What this session changed is listed bottom left: file, who, lines added and removed. Click one to go there.
+
+Pictures and films show folder and file names, and a close view shows source. Look before you send one.
 
 ## Share a session
 
@@ -35,6 +44,8 @@ Green lines are new. A building's colour comes from its folder, its shade from t
     npx townwright export session.jsonl town.html
 
 `town.html` replays the session in any browser with nothing to install. **It contains the source of every file shown.** Share it only if you would share the repo.
+
+The 3D models are by [Kenney](https://kenney.nl), CC0, baked into the page when it is built ([credits](assets/CREDITS.md)).
 
 ## What leaves your machine
 

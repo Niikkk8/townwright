@@ -2,7 +2,7 @@
 // Alphabetical everywhere, left to right and front to back: files first, sub-folders behind them.
 import { hash } from '../web/plan.ts'
 export { hash }
-export const CELL = 0.05, LH = 0.1, COLS = 110, RISE = 2, ROAD = 8.2, BACK = 0.95, PLINTH = 0.55, CORNICE = 0.42
+export const CELL = 0.05, LH = 0.1, COLS = 110, RISE = 2, ROAD = 8.2, BACK = 0.95, PLINTH = 1.55, CORNICE = 0.42
 const starts = (rows, i) => i > 0 && !rows[i - 1].s.trim() && /^[^\s})\]]/.test(rows[i].s)
 // A file becomes wings of 40 to 80 lines, cut where the code itself has a gap.
 export function wingsOf(rows, seed) {
