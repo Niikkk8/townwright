@@ -24,6 +24,12 @@ if (DIST === 'dist-model/') {
   writeFileSync(at(DIST + 'tapestry.js'), `/*! three.js, MIT, (c) three.js authors */\n${t.outputFiles[0].text}`)
   writeFileSync(at(DIST + 'tapestry.html'), readFileSync(at('tapestry/index.html'), 'utf8').replace('%FONTS%', () => css))
 }
+// the stage: the same feed, shown as code you can read while the agents write it
+if (DIST === 'dist-model/') {
+  const s = await build({ entryPoints: [fileURLToPath(at('stage/main.ts'))], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, legalComments: 'none', loader: { '.glb': 'base64' } })
+  writeFileSync(at(DIST + 'stage.js'), `/*! three.js, MIT, (c) three.js authors */\n(async()=>{${s.outputFiles[0].text}})()`)
+  writeFileSync(at(DIST + 'stage.html'), readFileSync(at('stage/index.html'), 'utf8').replaceAll('%NAME%', NAME).replace('%FONTS%', () => css))
+}
 // the program: one file for Node, and the hook beside it. Both are as far from the package's root as their source is, so that
 // '../dist-model/' and '../assets/' mean the same place in the source and in the package.
 const node = { bundle: true, format: 'esm', platform: 'node', target: 'node20' }

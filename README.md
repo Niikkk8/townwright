@@ -29,6 +29,14 @@ To set it once for a repo instead:
 
 Green lines are new. A building's colour comes from its folder. Its shade, shop front, windows and roof come from the kind of file, and a file being edited gets scaffolding and a crane. People with parcels walk along real imports, from the imported file to the one that needs it (JavaScript, TypeScript, CSS, Vue and Svelte).
 
+## The stage
+
+The same repo at `/stage`, built for reading. Files are flat panels of highlighted code with line numbers, one robot per
+agent, and the camera follows whoever is writing while the new lines type themselves in.
+
+`F` follow, `M` overview, `W A S D` walk, `Tab` next agent, click a file to read it, scroll, `Esc` to go back. Export and
+replay are only in the town so far.
+
 ## Show it off
 
 - **Grow** (G) puts the town up again, file by file, in the order git first saw them.

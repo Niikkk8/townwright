@@ -9,7 +9,7 @@ import { Town } from './town.ts'
 import { tapestryPage } from './tapestry.ts'
 
 const DIST = fileURLToPath(new URL('../dist-model/', import.meta.url))
-const PAGES = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'] }
+const PAGES = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/stage': ['stage.html', 'text/html; charset=utf-8'], '/stage.js': ['stage.js', 'text/javascript; charset=utf-8'] }
 const HEAD = {
   'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY', 'cross-origin-resource-policy': 'same-origin',
   'content-security-policy': "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'",

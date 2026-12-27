@@ -1,0 +1,149 @@
+// One camera, four ways of using it: follow an agent, read a file, walk about, see everything.
+import * as THREE from 'three'
+import { WIDE, heightOf } from './screens.ts'
+
+const HOLD = 4 // seconds before follow may jump to another agent
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+
+export class Camera {
+  constructor(eye, view, world, agents, ui) {
+    this.eye = eye; this.world = world; this.agents = agents; this.ui = ui
+    this.mode = 'overview'; this.file = null; this.who = null; this.held = -HOLD; this.clock = 0
+    this.at = new THREE.Vector3(); this.yaw = 0; this.pitch = 0.6; this.dist = 40
+    this.want = { at: new THREE.Vector3(), yaw: 0, pitch: 0.6, dist: 40 }
+    this.turn = { yaw: 0, pitch: 0, dist: 1 } // what the person has dragged or zoomed on top
+    this.keys = new Set(); this.ray = new THREE.Raycaster()
+    this.listen(view)
+  }
+  set(mode, jump = false) {
+    this.mode = mode; this.turn = { yaw: 0, pitch: 0, dist: 1 }
+    if (mode !== 'read') this.file = null
+    if (mode === 'overview') this.overview()
+    this.ui.mode(mode); this.ui.hover(null)
+    if (jump) { this.at.copy(this.want.at); this.yaw = this.want.yaw; this.pitch = this.want.pitch; this.dist = this.want.dist }
+  }
+  overview() {
+    const b = this.world()?.bounds
+    if (!b) return
+    const half = Math.tan((this.eye.fov * Math.PI) / 360), yaw = 0.2, pitch = 0.82
+    const back = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), up = back.clone().cross(right)
+    const corners = [0, 1, 2, 3].flatMap((i) => [0, 2.5].map((y) => new THREE.Vector3(i & 1 ? b.max.x : b.min.x, y, i & 2 ? b.max.z : b.min.z)))
+    // the distance at which every corner is inside the frame, with room for the cards
+    const fit = (at) => Math.max(...corners.map((c) => { const v = c.clone().sub(at), near = v.dot(back); return near + Math.max(Math.abs(v.dot(right)) / (half * this.eye.aspect * 0.9), Math.abs(v.dot(up)) / (half * 0.78)) }))
+    const at = new THREE.Vector3()
+    for (let step = 16; step > 0.2; step /= 2) for (const s of [-step, step]) if (fit(at.clone().setZ(at.z + s)) < fit(at)) at.z += s
+    // then slide until there is as much floor above the middle as below it
+    for (let k = 0; k < 6; k++) {
+      const d = fit(at), ys = corners.map((c) => { const v = c.clone().sub(at); return v.dot(up) / ((d - v.dot(back)) * half) })
+      at.z -= ((Math.max(...ys) + Math.min(...ys)) / 2) * d * half / Math.sin(pitch)
+    }
+    this.want.at.copy(at); this.want.yaw = yaw; this.want.pitch = pitch; this.want.dist = fit(at)
+  }
+  follow(id) { if (id) { this.who = id; this.held = this.clock } this.set('follow') }
+  focus(file) { this.file = file; this.set('read'); this.line = file.top + 14 }
+  walkTo(x, z) { this.set('walk'); this.want.at.set(x, 1.6, z); this.want.pitch = 0.22; this.want.dist = 9; this.want.yaw = 0 }
+  busy(id) {
+    if (this.clock - this.held > HOLD || !this.agents.get(this.who)) { this.who = id; this.held = this.clock }
+    if (this.mode === 'overview' && !this.touched) this.set('follow')
+  }
+  changed(file) { this.hand = { file, until: this.clock + 8 } } // you, typing in your own editor
+
+  // put the camera square in front of a panel, close enough to read it
+  face(file, y) {
+    const half = Math.tan((this.eye.fov * Math.PI) / 360)
+    const dist = Math.max(4.6, (WIDE + 2.5) / (2 * half * this.eye.aspect))
+    const tall = 2 * half * dist, h = heightOf(this.world().rows(file))
+    this.want.at.set(file.node.position.x + 0.42, h <= tall ? h / 2 + 0.12 : clamp(y, tall / 2 - 0.15, h - tall / 2 + 0.25), file.node.position.z)
+    this.want.dist = dist; this.want.yaw = 0.035; this.want.pitch = 0.02
+  }
+  update(dt) {
+    this.clock += dt
+    const world = this.world()
+    if (!world) return
+    if (this.mode === 'follow') {
+      let a = this.agents.get(this.who)
+      if (!a?.bot.file || a.gone) { a = [...this.agents.values()].filter((q) => q.bot.file && !q.gone).sort((p, q) => (q.since ?? 0) - (p.since ?? 0))[0]; this.who = a?.id ?? this.who }
+      const mine = this.hand && this.clock < this.hand.until && !a?.bot.file?.typing ? this.hand.file : null
+      let f = mine ?? (a?.gone ? null : a?.bot.file)
+      if (this.last && (this.last.file.typing || this.clock < this.last.until) && !f?.typing) f = this.last.file
+      if (f?.typing) this.last = { file: f, until: this.clock + 6 }
+      if (f && world.files.has(f.path)) this.face(f, world.at(f, f.typing?.line ?? f.top + 16).y)
+      else this.overview()
+    } else if (this.mode === 'read' && this.file) this.face(this.file, world.at(this.file, this.line).y)
+    else if (this.mode === 'walk') {
+      const k = this.keys, f = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0), s = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0)
+      const speed = (k.has('shift') ? 22 : 9) * dt, y = this.want.yaw
+      this.want.at.x += (-Math.sin(y) * f + Math.cos(y) * s) * speed
+      this.want.at.z += (-Math.cos(y) * f - Math.sin(y) * s) * speed
+    }
+    const ease = 1 - Math.exp(-dt * 3.6)
+    this.at.lerp(this.want.at, ease)
+    this.yaw += (this.want.yaw + this.turn.yaw - this.yaw) * ease
+    this.pitch += (clamp(this.want.pitch + this.turn.pitch, 0.02, 1.45) - this.pitch) * ease
+    this.dist += (this.want.dist * this.turn.dist - this.dist) * ease
+    const c = Math.cos(this.pitch)
+    this.eye.position.set(this.at.x + Math.sin(this.yaw) * c * this.dist, Math.max(0.3, this.at.y + Math.sin(this.pitch) * this.dist), this.at.z + Math.cos(this.yaw) * c * this.dist)
+    this.eye.lookAt(this.at)
+    const fog = this.fog
+    if (fog) { fog.near = this.dist + 25; fog.far = this.dist * 2.4 + 110 }
+    this.eye.updateMatrixWorld()
+  }
+  pick(x, y) {
+    const world = this.world()
+    this.ray.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), this.eye)
+    return this.ray.intersectObjects([...world.files.values()].map((f) => f.screen))[0]?.object.userData.file
+  }
+  listen(view) {
+    let down = null
+    view.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, moved: 0 }; view.setPointerCapture(e.pointerId) })
+    view.addEventListener('pointermove', (e) => {
+      if (!down) { const f = this.pick(e.clientX, e.clientY); view.style.cursor = f ? 'pointer' : ''; this.ui.hover(f, e.clientX, e.clientY); return }
+      this.ui.hover(null)
+      const dx = e.clientX - down.x, dy = e.clientY - down.y
+      down.x = e.clientX; down.y = e.clientY; down.moved += Math.abs(dx) + Math.abs(dy)
+      if (down.moved < 5) return
+      this.touched = true
+      if (this.mode === 'walk') { this.want.yaw -= dx * 0.005; this.want.pitch = clamp(this.want.pitch + dy * 0.004, 0.02, 1.45) }
+      else { this.turn.yaw -= dx * 0.005; this.turn.pitch += dy * 0.004 }
+    })
+    view.addEventListener('pointerleave', () => this.ui.hover(null))
+    view.addEventListener('pointerup', (e) => {
+      const click = down && down.moved < 5
+      down = null
+      if (!click) return
+      const f = this.pick(e.clientX, e.clientY)
+      if (f) { this.touched = true; this.focus(f) }
+    })
+    view.addEventListener('wheel', (e) => {
+      e.preventDefault(); this.touched = true
+      if (this.mode === 'read' && this.file && !e.ctrlKey) {
+        const step = Math.sign(e.deltaY) * 4
+        this.line = clamp(this.line + step, 0, this.file.lines.length)
+        this.world().scroll(this.file, this.line - 24 - this.file.top)
+      } else this.turn.dist = clamp(this.turn.dist * Math.exp(e.deltaY * 0.0012), 0.25, 3)
+    }, { passive: false })
+    addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const k = e.key.toLowerCase()
+      if (k === 'm') { this.touched = true; this.set('overview') }
+      else if (k === 'f') { this.touched = false; this.follow() }
+      else if (k === 'escape') { this.touched = false; this.set(this.agents.size ? 'follow' : 'overview') }
+      else if (k === 'tab') {
+        e.preventDefault()
+        const ids = [...this.agents.values()].filter((a) => a.bot.file && !a.gone).map((a) => a.id)
+        if (ids.length) this.follow(ids[(ids.indexOf(this.who) + 1) % ids.length])
+      } else if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
+        this.keys.add(k)
+        if (this.mode !== 'walk' && k !== 'shift') {
+          this.touched = true
+          const at = this.at.clone(), yaw = this.yaw, dist = Math.min(this.dist, 14), pitch = Math.min(this.pitch, 0.5)
+          this.set('walk'); this.want.at.set(at.x, 1.6, at.z); this.want.yaw = yaw; this.want.dist = dist; this.want.pitch = pitch
+        }
+      }
+    })
+    addEventListener('resize', () => { if (this.mode === 'overview') this.overview() })
+    addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()))
+    addEventListener('blur', () => this.keys.clear())
+  }
+}

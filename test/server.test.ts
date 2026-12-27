@@ -123,3 +123,15 @@ test('hooks install keeps what was there and removes cleanly', () => {
   installHooks(root, 1, true); assert.deepEqual(JSON.parse(readFileSync(f)), { permissions: { allow: ['x'] }, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node .claude/hooks/send.mjs' }] }] } })
   put('.claude/settings.local.json', '{oops'); assert.throws(() => installHooks(root, 1)); assert.equal(readFileSync(f, 'utf8'), '{oops')
 })
+
+test('the stage page is served beside the town', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'stage-'))
+  execFileSync('git', ['init', '-q'], { cwd: root })
+  const s = await serve({ root, port: 0 })
+  try {
+    for (const [url, type] of [['stage', 'text/html'], ['stage.js', 'text/javascript']]) {
+      const r = await fetch(s.url + url)
+      assert.equal(r.status, 200, url); assert.match(r.headers.get('content-type'), new RegExp(type))
+    }
+  } finally { await s.close() }
+})

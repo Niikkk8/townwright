@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%NAME%</title><style>%FONTS%
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#070b15;color:#e8edf7;font:400 15px/1.4 "Familjen Grotesk",system-ui,sans-serif}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:0;cursor:grab}#view:active{cursor:grabbing}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}button:focus-visible{outline:2px solid #86b4ff;outline-offset:1px}
+.card{position:fixed;background:#0d1424e8;border:1px solid #ffffff17;border-radius:12px}
+#head{left:24px;top:22px;padding:12px 18px 13px;pointer-events:none;max-width:calc(100vw - 48px)}#name{margin:0;font-size:22px;font-weight:700;line-height:1.2}#count,#where{margin:2px 0 0;color:#8e9bb5}#where{color:#c9d4ea;font-family:"JetBrains Mono",monospace;font-size:13px}#where:empty{display:none}
+#agents{right:24px;top:22px;padding:6px;display:grid;gap:2px;min-width:250px;max-width:380px}#agents:empty{display:none}
+#agents button{display:flex;gap:8px;align-items:baseline;text-align:left;padding:5px 10px;border-radius:7px;min-width:0}#agents button::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--c);align-self:center}#agents b{font-weight:700;white-space:nowrap}#agents span{color:#8e9bb5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#agents button:hover{background:#ffffff0f}#agents .here{background:#ffffff17}
+#keys{left:24px;bottom:22px;padding:6px;display:flex;gap:4px;align-items:center}#keys button{padding:7px 12px;border-radius:7px;display:flex;gap:8px;align-items:center}#keys button:hover{background:#ffffff0f}#keys [aria-pressed=true]{background:#e8edf7;color:#0d1424}
+kbd{font:600 11px "JetBrains Mono",monospace;border:1px solid currentColor;border-radius:4px;padding:1px 5px;opacity:.65}#keys p{margin:0;padding:0 10px;color:#8e9bb5;display:flex;gap:6px;align-items:center;border-left:1px solid #ffffff17}
+#mapbox{right:24px;bottom:22px;padding:8px}#map{display:block;width:230px;height:150px;cursor:pointer}
+#tags{position:fixed;inset:0;pointer-events:none;overflow:hidden}.tag{position:absolute;left:0;top:0;background:#0b111ff2;border:1px solid var(--c);border-radius:9px;padding:6px 11px 7px;white-space:nowrap;transition:opacity .2s;box-shadow:0 0 22px -8px var(--c)}
+.tag b{display:flex;align-items:center;gap:7px;font-size:15px}.tag b::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c)}.tag span{display:block;font:600 12px "JetBrains Mono",monospace;color:#aab7d1;margin-top:2px}
+.sign{position:absolute;left:0;top:0;font:700 17px/1 "Familjen Grotesk",system-ui,sans-serif;white-space:nowrap;text-shadow:0 1px 8px #000;transition:opacity .2s}
+#tip{position:fixed;left:0;top:0;z-index:3;background:#0b111ff2;border:1px solid #ffffff2b;border-radius:7px;padding:5px 10px;font:600 12px "JetBrains Mono",monospace;white-space:pre;pointer-events:none}#tip[hidden]{display:none}
+#lost{left:50%;top:22px;transform:translateX(-50%);padding:10px 16px;border-color:#fb7185}#lost[hidden]{display:none}
+@media(max-width:1100px){#mapbox,#keys p{display:none}}@media(max-width:700px){#agents{top:auto;bottom:80px;left:12px;right:12px;max-width:none}#head{left:12px;top:12px}#keys{left:12px;right:12px;bottom:12px;justify-content:center}kbd{display:none}}
+</style></head><body><canvas id="view" tabindex="0" aria-label="Your files as panels of code, with your agents working on them"></canvas><div id="tags"></div><div id="tip" hidden></div>
+<div id="head" class="card"><h1 id="name">Loading</h1><p id="count"></p><p id="where"></p></div><div id="agents" class="card"></div>
+<div id="keys" class="card"><button data-mode="follow" aria-pressed="false">Follow<kbd>F</kbd></button><button data-mode="overview" aria-pressed="true">Overview<kbd>M</kbd></button><p><kbd>W A S D</kbd> walk <kbd>Tab</kbd> next agent. Click a file to read it.</p></div>
+<div id="mapbox" class="card"><canvas id="map" width="460" height="300" aria-label="Map. Click to go there."></canvas></div>
+<div id="lost" class="card" hidden>The local server stopped. Start it again and this page reconnects.</div>
+<script src="/stage.js"></script>
+</body></html>
