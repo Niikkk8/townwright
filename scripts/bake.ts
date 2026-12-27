@@ -3,6 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { inflateSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
+import { DataUtils } from 'three'
 import path from 'node:path'
 
 const ASSETS = fileURLToPath(new URL('../assets/', import.meta.url))
@@ -105,9 +106,56 @@ function bake(file) {
   return out
 }
 
+// The people bend: each point follows up to four bones. Every frame of every clip is stored as three rows of each
+// bone's matrix, in half precision, ready to be a texture. Everyone is brought to the same height, feet on the floor.
+const TALL = 0.86
+function person(file) {
+  const { j, acc } = glb(file), skin = j.skins[0], inverse = acc(skin.inverseBindMatrices)
+  const parent = new Map(); j.nodes.forEach((n, i) => (n.children ?? []).forEach((c) => parent.set(c, i)))
+  const local = (i, pose) => { const n = j.nodes[i], p = pose?.get(i); return n.matrix ?? compose(p?.translation ?? n.translation, p?.rotation ?? n.rotation, p?.scale ?? n.scale) }
+  const world = (i, pose) => (parent.has(i) ? mul(world(parent.get(i), pose), local(i, pose)) : local(i, pose))
+  const P = [], N = [], S = [], J = [], W = [], I = [], names = [], colours = []
+  for (const mesh of j.meshes) for (const prim of mesh.primitives) {
+    const pos = acc(prim.attributes.POSITION), nor = acc(prim.attributes.NORMAL), joints = acc(prim.attributes.JOINTS_0), weights = acc(prim.attributes.WEIGHTS_0), mat = j.materials[prim.material], base = P.length
+    const s = names.push(mat.name) - 1; colours.push((mat.pbrMetallicRoughness?.baseColorFactor ?? [1, 1, 1]).slice(0, 3))
+    const most = j.accessors[prim.attributes.WEIGHTS_0].componentType === 5126 ? 1 : j.accessors[prim.attributes.WEIGHTS_0].componentType === 5121 ? 255 : 65535
+    pos.forEach((p, i) => { P.push(p); N.push(nor[i]); S.push(s); J.push(...joints[i]); W.push(...weights[i].map((w) => Math.round((w / most) * 255))) })
+    for (const [k] of acc(prim.indices)) I.push(base + k)
+  }
+  const sample = (a) => {
+    const tracks = a.channels.map((c) => ({ node: c.target.node, path: c.target.path, t: acc(a.samplers[c.sampler].input).map((x) => x[0]), v: acc(a.samplers[c.sampler].output) }))
+    const length = Math.max(...tracks.map((t) => t.t.at(-1))), frames = Math.max(1, Math.round(length * FPS)), out = []
+    for (let f = 0; f < frames; f++) {
+      const now = (f / frames) * length, pose = new Map()
+      for (const k of tracks) {
+        let i = 0; while (i < k.t.length - 1 && k.t[i + 1] <= now) i++
+        const u = i === k.t.length - 1 ? 0 : Math.max(0, (now - k.t[i]) / (k.t[i + 1] - k.t[i])), x = k.v[i], y = k.v[Math.min(i + 1, k.t.length - 1)]
+        const flip = k.path === 'rotation' && x.reduce((s, q, n) => s + q * y[n], 0) < 0 ? -1 : 1
+        let v = x.map((q, n) => q + (flip * y[n] - q) * u); if (k.path === 'rotation') { const l = Math.hypot(...v); v = v.map((q) => q / l) }
+        const at = pose.get(k.node) ?? pose.set(k.node, {}).get(k.node); at[k.path] = v
+      }
+      out.push(skin.joints.map((node, i) => mul(world(node, pose), inverse[i])))
+    }
+    return { length, frames: out }
+  }
+  const clips = Object.fromEntries(j.animations.map((a) => [a.name, sample(a)]))
+  // measure them standing, to scale and place
+  const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], stand = clips.idle.frames[0]
+  P.forEach((p, i) => { for (let r = 0; r < 3; r++) { let v = 0, all = 0; for (let k = 0; k < 4; k++) { const w = W[i * 4 + k], m = stand[J[i * 4 + k]]; v += w * (m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]); all += w } v /= all; lo[r] = Math.min(lo[r], v); hi[r] = Math.max(hi[r], v) } })
+  const k = TALL / (hi[1] - lo[1]), fit = [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, (-k * (lo[0] + hi[0])) / 2, -k * lo[1], (-k * (lo[2] + hi[2])) / 2, 1]
+  const data = [], at = {}
+  let row = 0
+  for (const [name, c] of Object.entries(clips)) {
+    at[name] = [row, c.frames.length]; row += c.frames.length
+    for (const bones of c.frames) for (const m of bones) { const f = mul(fit, m); for (let r = 0; r < 3; r++) data.push(f[r], f[4 + r], f[8 + r], f[12 + r]) }
+  }
+  const b64 = (a) => Buffer.from(a.buffer).toString('base64')
+  return { sw: names, rgb: colours, p: b64(Float32Array.from(P.flat())), n: b64(Int8Array.from(N.flat(), (v) => Math.round(v * 127))), s: b64(Uint8Array.from(S)), j: b64(Uint8Array.from(J)), w: b64(Uint8Array.from(W)), i: b64(Uint16Array.from(I)), bones: skin.joints.length, rows: row, clips: at, m: b64(Uint16Array.from(data, (v) => DataUtils.toHalfFloat(v))) }
+}
+
 export function kit() {
   const out = {}
   for (const pack of readdirSync(ASSETS, { withFileTypes: true }).filter((d) => d.isDirectory()))
-    for (const f of readdirSync(ASSETS + pack.name).filter((f) => f.endsWith('.glb'))) out[pack.name + '/' + f.slice(0, -4)] = bake(path.join(ASSETS, pack.name, f))
+    for (const f of readdirSync(ASSETS + pack.name).filter((f) => f.endsWith('.glb'))) out[pack.name + '/' + f.slice(0, -4)] = (pack.name === 'crowd' ? person : bake)(path.join(ASSETS, pack.name, f))
   return out
 }

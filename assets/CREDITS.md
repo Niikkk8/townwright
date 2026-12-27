@@ -1,6 +1,9 @@
 # 3D models
 
-The people (`chr/`) and trees (`tree/`) are made by `scripts/models.py`, run in Blender. They are this project's own.
+The trees (`tree/`) are made by `scripts/models.py`, run in Blender. They are this project's own.
+
+The people (`crowd/`) are by Quaternius (https://quaternius.com), CC0, from https://poly.pizza. `scripts/people.py` thins them
+from the originals in `art/quaternius/`.
 
 Every other model in this folder is by Kenney (https://kenney.nl) and is **CC0 1.0** (public domain,
 https://creativecommons.org/publicdomain/zero/1.0/). No credit is required; it is given anyway.

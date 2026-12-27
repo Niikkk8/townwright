@@ -4,23 +4,23 @@ import * as THREE from 'three'
 import { HUES, uni, white } from './light.ts'
 import { sites } from './construction.ts'
 import { lantern } from './props.ts'
-import { WALL, bones, geometry, material, pose } from './kit.ts'
+import { WALL, crowd, geometry, material } from './kit.ts'
 import { route } from './links.ts'
 import { hash } from './plan.ts'
 const V = new THREE.Vector3(), W = new THREE.Vector3(), Q = new THREE.Quaternion(), M = new THREE.Matrix4(), S = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), FLAT = new THREE.Quaternion(), C = new THREE.Color()
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
-const PEOPLE = ['male-a', 'male-d', 'female-b', 'female-f'].map((n) => 'chr/character-' + n), PERSON = 1.3, B = new THREE.Matrix4()
+const PEOPLE = [['business-man'], ['woman'], ['farmer'], ['woman', { Shirt: '#d9d3c6', Jacket: '#2f6f62', LightJacket: '#3f8a78', Pants: '#2b3048' }], ['adventurer']], PERSON = 1.25
 const inst = (set, g, m, n, layer = 1) => { const i = new THREE.InstancedMesh(g, m, n); i.frustumCulled = false; i.layers.set(layer); set.add(i); return i }
 export class Folk {
   constructor(set, town, spots) {
     const P = town.plan, roads = P.roads.filter((r) => r.x1 - r.x0 > 5); this.town = town; this.fx = []; this.set = set; this.busy = new Map()
     const near = town.links.map((l) => [l, route(P, town.houses, town.over, l)]).filter(([, r]) => r && r.len < 420).sort((a, b) => hash(a[0].from + a[0].to) - hash(b[0].from + b[0].to)).slice(0, 130), n1 = near.length, n2 = Math.min(90, 6 + roads.length * 3, 2 + town.houses.size * 2), n = n1 + n2; this.n = n
-    // one instanced shape per bone of each person, so everybody swings their own legs
-    this.cast = PEOPLE.map((name) => ({ name, parts: bones(name).map(([k, g]) => { const m = inst(set, g, material({ moving: true }), Math.ceil(n / PEOPLE.length)); m.castShadow = false; return [k, m] }) }))
+    // one instanced mesh for each kind of person
+    this.cast = PEOPLE.map(([name, paint]) => { const m = crowd(name, Math.ceil(n / PEOPLE.length), paint); m.layers.set(1); set.add(m); return m })
     const parcel = geometry('fac/box-small', { all: WALL }); this.iP = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); parcel.setAttribute('iP', this.iP)
     this.box = inst(set, parcel, material({ painted: true, moving: true }), n); this.spots = inst(set, spots.g, spots.m, n); this.lights = inst(set, new THREE.PlaneGeometry(3.4, 3.4).rotateX(-Math.PI / 2), halo(), n)
     this.all = Array.from({ length: n }, (_, i) => { const q = hash('w' + i), w = { q, s: 0.92 + q * 0.18, v: 1.1 + q * 0.7, t: q * 1000, p: new THREE.Vector3(), yaw: 0, who: i % PEOPLE.length, nth: i / PEOPLE.length | 0 }; if (i < n1) { w.link = near[i][0]; w.r = near[i][1]; w.v += 0.5; this.iP.setX(i, C.set(HUES[town.houses.get(w.link.from).hue]).multiplyScalar(0.8).getHex()) } else { w.road = roads[i % roads.length]; w.z = w.road.z + (hash('z' + i) - 0.5) * Math.min(2, w.road.l * 0.4) } return w }); if (!roads.length) this.all.length = n1
-    for (const [i, c] of this.cast.entries()) for (const [, m] of c.parts) m.count = this.all.filter((w) => w.who === i).length
+    for (const [i, m] of this.cast.entries()) m.count = this.all.filter((w) => w.who === i).length
     this.iP.needsUpdate = true
     // street lamps, dust, building sites
     const L = town.lampAt, post = inst(set, lantern(), material({ moving: true, begin: 'transformed *= step(5.5, distance(iw[3].xyz, cameraPosition));' }), L.length, 0), globe = inst(set, new THREE.BoxGeometry(0.16, 0.05, 0.3).translate(0, 2.58, -0.72), (this.bulb = new THREE.MeshBasicMaterial({ color: 0xf6f1e4 })), L.length), pool = inst(set, new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), halo(), L.length); this.bulb.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed *= step(5.5, distance(instanceMatrix[3].xyz, cameraPosition));') }; L.forEach((p, i) => { M.makeTranslation(...p); post.setMatrixAt(i, M); globe.setMatrixAt(i, M); M.makeTranslation(p[0], p[1] + 0.09, p[2] - 0.72); pool.setMatrixAt(i, M) })
@@ -42,12 +42,12 @@ export class Folk {
       if (w.go) { const g = w.go, home = g.cheer !== undefined && g.cheer <= 0, to = home ? W : g.to; if (g.cheer > 0) { g.cheer -= dt; hop = Math.abs(Math.sin(now * 8 + w.q * 9)) * 0.32 } const dx = to.x - w.p.x, dz = to.z - w.p.z, d = Math.hypot(dx, dz), m = Math.min(d, (home ? 3.4 : 5.2) * dt); if (d > 0.05) { w.p.x += (dx / d) * m; w.p.z += (dz / d) * m; w.yaw = Math.atan2(dx, dz) } else { still = true; w.yaw = Math.atan2(g.b.lot.x + g.b.w / 2 - w.p.x, g.b.lot.z - w.p.z) } w.p.y += (town.groundAt(w.p.x, w.p.z) - w.p.y) * (1 - Math.exp(-dt * 12)); if (home && d < 0.4) w.go = null }
       else { w.p.copy(W); const t = Math.atan2(Math.sin(w.face - w.yaw), Math.cos(w.face - w.yaw)); w.yaw += t * (1 - Math.exp(-dt * 9)) }
       const hide = cam && cam.distanceToSquared(w.p) < 30, s = hide ? 0 : w.s * grow; Q.setFromAxisAngle(UP, w.yaw); M.compose(V.copy(w.p).setY(w.p.y + 0.05 + hop), Q, S.setScalar(s * PERSON))
-      const who = this.cast[w.who], clip = w.go?.cheer > 0 ? 'emote-yes' : still ? 'idle' : 'walk', t = still ? now + w.q * 9 : now * (w.go ? 1.6 : w.v * 0.75) + w.q * 9
-      for (const [k, m] of who.parts) m.setMatrixAt(w.nth, B.multiplyMatrices(M, pose(who.name, clip, t, k, B)))
+      const who = this.cast[w.who], clip = w.go?.cheer > 0 ? 'cheer' : still ? 'idle' : 'walk', t = still ? now + w.q * 9 : now * (w.go ? 1.6 : w.v * 0.75) + w.q * 9
+      who.setMatrixAt(w.nth, M); who.play(w.nth, clip, t)
       V.set(w.p.x + Math.sin(w.yaw) * 0.42 * s, w.p.y + 0.42 * s + hop, w.p.z + Math.cos(w.yaw) * 0.42 * s); M.compose(V, Q, S.setScalar(w.load ? s * 0.4 : 0)); this.box.setMatrixAt(i, M)
       M.compose(V.copy(w.p).setY(w.p.y + 0.07), FLAT, S.setScalar(1.1 * s)); this.spots.setMatrixAt(i, M); M.compose(V.setY(w.p.y + 0.09), FLAT, S.setScalar(w.link ? s : 0)); this.lights.setMatrixAt(i, M)
     })
-    for (const m of [...this.cast.flatMap((c) => c.parts.map((p) => p[1])), this.box, this.spots, this.lights]) m.instanceMatrix.needsUpdate = true; this.bulb.color.set(0xf6f1e4).lerp(C.set(0xffd28a), uni.night.value)
+    for (const m of [...this.cast, this.box, this.spots, this.lights]) m.instanceMatrix.needsUpdate = true; this.bulb.color.set(0xf6f1e4).lerp(C.set(0xffd28a), uni.night.value)
     // dust where a line goes in
     let k = 0
     for (const b of active) if (b.grown < 1 || Math.random() < dt * 5) { const d = this.dust[this.di++ % 40]; d.t = 0; d.x = b.lot.x + Math.random() * b.w; d.y = b.lot.y + (b.grown < 1 ? 0.2 : b.high * 0.9); d.z = b.lot.z - 0.2 - Math.random() * b.d; d.vx = (Math.random() - 0.5) * 2 } for (const d of this.dust) { d.t += dt * 0.8; const s = d.t < 1 ? (0.3 + d.t) * (1 - d.t) * 0.5 : 0; M.compose(V.set((d.x ?? 0) + (d.vx ?? 0) * d.t, (d.y ?? 0) + d.t * 1.4, d.z ?? 0), FLAT, S.setScalar(s)); this.puff.setMatrixAt(k++, M) } this.puff.instanceMatrix.needsUpdate = true

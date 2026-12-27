@@ -1,23 +1,19 @@
-// The builder: a worker in a hard hat (scripts/models.py), standing on a lift made from the factory kit.
+// The builder: a worker in a hard hat (Quaternius, CC0), standing on a lift made from the factory kit.
 import * as THREE from 'three'
-import { bones, material, piece, pose, solid } from './kit.ts'
+import { crowd, piece, solid } from './kit.ts'
 
 // what each builder's overalls are painted: Claude first, then helpers
 export const KITS = ['#e0784f', '#4f86c6', '#57a36b', '#9a78c4']
-const WORKER = 'chr/character-worker', TALL = 0.6, SIZE = 1.35, M = new THREE.Matrix4()
+const TALL = 0.6, SIZE = 1.8
 const YELLOW = { '5,3': '#aab4bd', '1,3': '#d99a1c', '7,3': '#353f49', '12,3': '#f0b323', '3,3': '#f0b323', '13,3': '#f0b323' }, DARK = { all: '#353f49' }
 
 export function figure(kit) {
   const root = new THREE.Group(), body = new THREE.Group(); body.scale.setScalar(SIZE); root.add(body)
-  const paint = { vest: KITS[kit % KITS.length], shirt: KITS[kit % KITS.length] }, mat = material({ moving: true })
-  const parts = bones(WORKER, paint).map(([k, g]) => { const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; m.castShadow = m.receiveShadow = true; body.add(m); return [k, m] })
+  const man = crowd('worker', 1, { Worker_Vest: KITS[kit % KITS.length] }); man.setMatrixAt(0, new THREE.Matrix4()); body.add(man)
   return {
     root,
     // what the person is doing: flying over, working on the wall, or waiting
-    pose(now, work, flying) {
-      const clip = work ? 'interact-right' : flying ? 'sit' : 'idle'
-      for (const [k, m] of parts) { pose(WORKER, clip, work ? now * 1.6 : now, k, M); m.matrix.copy(M); m.matrixWorldNeedsUpdate = true }
-    },
+    pose(now, work, flying) { man.play(0, work ? 'work' : 'idle', now) },
   }
 }
 // The platform, the frame under it and its base. The frame is stacked to the ground while somebody works.

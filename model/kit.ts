@@ -67,28 +67,42 @@ export function model(name, paint) { const m = new THREE.Mesh(geometry(name, pai
 export const piece = (name, { x = 0, y = 0, z = 0, w = 1, h = 1, d = 1, yaw = 0, roll = 0, paint = {}, raw = false } = {}) => geometry(name, paint, !raw).scale(w, h, d).rotateZ(roll).rotateY(yaw).translate(x, y, z)
 export const solid = (parts, parent) => { const m = new THREE.Mesh(mergeGeometries(parts.flat()), material({ moving: true })); m.castShadow = m.receiveShadow = true; parent?.add(m); return m }
 
-// The people. Their bones are rigid, so a character is one shape per bone, and a pose is one matrix per bone.
+// The people. Their clips are a texture of bone matrices, one row a frame, and the graphics card bends the mesh.
+// Each copy says which row it is on (iF), so a whole crowd is one draw for each kind of person.
 export const FPS = 24
-const limbs = new Map(), poses = new Map()
-export function bones(name, paint = {}) {
+const rigs = new Map()
+const SKIN = 'mat4 bone(float j){ int x = int(j) * 3, y = int(iF + .5); return transpose(mat4(texelFetch(boneMap, ivec2(x, y), 0), texelFetch(boneMap, ivec2(x + 1, y), 0), texelFetch(boneMap, ivec2(x + 2, y), 0), vec4(0., 0., 0., 1.))); }'
+// name: a file in assets/crowd. paint: { material name: colour to wear instead }
+function rig(name, paint) {
   const key = name + JSON.stringify(paint)
-  if (limbs.has(key)) return limbs.get(key)
-  const g = geometry(name, paint, false), bone = bytes(parse(name).b), index = g.index.array, out = []
-  for (let k = 0; k < parse(name).bones; k++) {
-    const mine = Array.from(index).filter((_, i) => bone[index[i - (i % 3)]] === k)
-    if (!mine.length) continue
-    const part = g.clone(); part.setIndex(mine); out.push([k, part])
+  if (rigs.has(key)) return rigs.get(key)
+  const d = data['crowd/' + name]; if (!d) throw new Error('no person ' + name)
+  const position = new Float32Array(bytes(d.p).buffer), n = position.length / 3, swatch = bytes(d.s), color = new Float32Array(n * 3)
+  for (let i = 0; i < n; i++) { const to = paint[d.sw[swatch[i]]]; if (to) C.set(to); else C.setRGB(...d.rgb[swatch[i]]); C.toArray(color, i * 3) }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(position, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(bytes(d.n).buffer), 3, true)); g.setAttribute('color', new THREE.BufferAttribute(color, 3))
+  g.setAttribute('sI', new THREE.BufferAttribute(bytes(d.j), 4)); g.setAttribute('sW', new THREE.BufferAttribute(bytes(d.w), 4, true)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(d.i).buffer), 1))
+  const map = new THREE.DataTexture(new Uint16Array(bytes(d.m).buffer), d.bones * 3, d.rows, THREE.RGBAFormat, THREE.HalfFloatType); map.needsUpdate = true
+  const m = white({ moving: true, vert: 'attribute vec4 sI, sW; attribute float iF; uniform sampler2D boneMap; mat4 sk;' + SKIN, begin: 'transformed = (sk * vec4(position, 1.)).xyz;', front: 'rough = .72;' })
+  const compile = m.onBeforeCompile
+  m.onBeforeCompile = (s) => {
+    compile(s); s.uniforms.boneMap = { value: map }
+    s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', 'sk = bone(sI.x) * sW.x + bone(sI.y) * sW.y + bone(sI.z) * sW.z + bone(sI.w) * sW.w;\n vec3 objectNormal = mat3(sk) * normal;').replace('normal / (vS * vS)', 'objectNormal / (vS * vS)')
   }
-  limbs.set(key, out)
+  m.vertexColors = true
+  const out = { g, m, clips: d.clips }
+  rigs.set(key, out)
   return out
 }
-// the matrix of bone k in `clip` at `t` seconds, into m
-export function pose(name, clip, t, k, m) {
-  const d = parse(name), c = d.clips[clip]
-  let data = poses.get(name + clip)
-  if (!data) poses.set(name + clip, (data = new Float32Array(bytes(c.m).buffer)))
-  const f = ((Math.floor(t * FPS) % c.frames) + c.frames) % c.frames
-  return m.fromArray(data, (f * d.bones + k) * 16)
+// count copies of one person. Set each one's matrix and call play() for it.
+export function crowd(name, count, paint = {}) {
+  const r = rig(name, paint), g = new THREE.BufferGeometry(), iF = new THREE.InstancedBufferAttribute(new Float32Array(count), 1)
+  for (const k in r.g.attributes) g.setAttribute(k, r.g.attributes[k])
+  g.setIndex(r.g.index); g.setAttribute('iF', iF)
+  const mesh = new THREE.InstancedMesh(g, r.m, count)
+  mesh.frustumCulled = false; mesh.receiveShadow = true
+  mesh.play = (i, clip, t) => { const [from, frames] = r.clips[clip]; iF.array[i] = from + (((Math.floor(t * FPS) % frames) + frames) % frames); iF.needsUpdate = true }
+  return mesh
 }
 
 // The same window from far away: just its glass, two triangles. The wall behind it is the building's own block.
