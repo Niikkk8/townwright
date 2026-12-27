@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { figure, lift } from './figure.ts'
 import { Folk } from './folk.ts'
+import { smoke } from './smoke.ts'
 import { white } from './light.ts'
 import { model } from './kit.ts'
 import { CELL, LH, hash } from './plan.ts'
@@ -65,7 +66,7 @@ export class Life {
   build() {
     const { town: { plan: P }, scene } = this; for (const a of [...this.list.values(), ...this.gone]) this.kill(a); this.list.clear(); this.gone.clear(); this.loose = []; this.count = 0
     if (this.set) scene.remove(this.set); this.set = new THREE.Group(); scene.add(this.set)
-    const spot = new THREE.PlaneGeometry(1.7, 1.1).rotateX(-Math.PI / 2).translate(0.32, 0, -0.2); const sm = (inst) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'varying vec2 u; void main(){ u = uv * 2. - 1.; gl_Position = projectionMatrix * viewMatrix * modelMatrix * ' + (inst ? 'instanceMatrix * ' : '') + 'vec4(position, 1.); }', fragmentShader: 'varying vec2 u; void main(){ gl_FragColor = vec4(.16, .21, .30, .42 * smoothstep(1., .1, length(u))); }' }); this.spotMat = sm(false); this.spots = { geometry: spot }; this.folk = new Folk(this.set, this.town, { g: spot, m: sm(true) })
+    const spot = new THREE.PlaneGeometry(1.7, 1.1).rotateX(-Math.PI / 2).translate(0.32, 0, -0.2); const sm = (inst) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'varying vec2 u; void main(){ u = uv * 2. - 1.; gl_Position = projectionMatrix * viewMatrix * modelMatrix * ' + (inst ? 'instanceMatrix * ' : '') + 'vec4(position, 1.); }', fragmentShader: 'varying vec2 u; void main(){ gl_FragColor = vec4(.16, .21, .30, .42 * smoothstep(1., .1, length(u))); }' }); this.spotMat = sm(false); this.spots = { geometry: spot }; this.smoke = smoke(this.set, this.town); this.folk = new Folk(this.set, this.town, { g: spot, m: sm(true) })
     const fleet = ['sail-a', 'sail-b', 'speed-a', 'sail-a', 'fishing-small', 'sail-b'].map((n) => 'sea/boat-' + n)
     this.boats = Array.from({ length: 11 }, (_, i) => { const o = model(i === 7 ? 'sea/ship-small' : fleet[i % fleet.length]); o.scale.setScalar(0.95 + hash('s' + i) * 0.4); far(o); this.set.add(o); return { o, r: Math.max(P.w, P.d) * 0.66 + 16 + hash('b' + i) * 40, a: (i / 11) * 6.3 + hash('q' + i), v: 0.006 + hash('v' + i) * 0.006 } })
     const wing = new THREE.BufferGeometry(); wing.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.18, 0.75, 0, -0.1, 0, 0, -0.18, 0, 0, 0.18, 0, 0, -0.18, -0.75, 0, -0.1], 3)); wing.computeVertexNormals(); this.birds = new THREE.InstancedMesh(wing, white({ color: 0xffffff, moving: true, side: THREE.DoubleSide, vert: 'attribute float iF;', begin: 'transformed.y += abs(position.x) * sin(now * 7. + iF) * .7;' }), 16); wing.setAttribute('iF', new THREE.InstancedBufferAttribute(new Float32Array(16).map((_, i) => i * 1.7), 1)); this.birds.frustumCulled = false; this.birds.layers.set(1); this.set.add(this.birds)
@@ -91,7 +92,7 @@ export class Life {
       town.shape(b); town.lit = true; if (!active.has(b) && was === 1 && !(b.scan >= 0)) town.busy.delete(b)
     }
     if (town.sink) { for (const b of town.sink) { b.grown = Math.max(0.001, b.grown - dt); b.rows = []; town.shape(b); if (b.grown <= 0.001) { town.drop(b); for (const i of b.boxes) town.box.drop(i); b.boxes = []; b.pool.a.fill(0, b.start * 16, (b.start + b.size) * 16); b.pool.touch(b.start, b.size); b.gone = 2 } } town.sink = town.sink.filter((b) => b.gone < 2); town.lit = true }
-    this.busyNow = active.size > 0; this.folk.update(dt, now, active, this.lens); town.traffic?.(now)
+    this.busyNow = active.size > 0; this.folk.update(dt, now, active, this.lens); this.smoke(now); town.traffic?.(now)
     for (const b of this.boats) { const a = b.a + now * b.v; b.o.position.set(Math.cos(a) * b.r, -1.15 + Math.sin(now * 0.8 + b.a) * 0.06, Math.sin(a) * b.r * 0.92); b.o.rotation.set(Math.sin(now * 0.7 + b.a) * 0.03, Math.atan2(-Math.sin(a), Math.cos(a) * 0.92), 0.06) }
     for (let i = 0; i < 16; i++) { const f = i < 9 ? 0 : 1, a = now * 0.055 + f * 2.6 - (i % 9) * 0.02 - hash('i' + i) * 0.05, r = 34 + f * 22 + hash('r' + i) * 5; Q.setFromAxisAngle(UP, -a); M.compose(V.set(Math.cos(a) * r, 34 + f * 6 + hash('y' + i) * 4, Math.sin(a) * r), Q, S.setScalar(1.15 + (this.lens ? clamp((this.lens.y - 40) / 250) * 1.6 : 0))); this.birds.setMatrixAt(i, M) } this.birds.instanceMatrix.needsUpdate = true
   }

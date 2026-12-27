@@ -9,8 +9,8 @@ const ease = (x) => { x = Math.min(1, Math.max(0, x)); const c = 1.1; return 1 +
 const RISE = 1.1, HOLD = 3
 
 export class Share {
-  constructor({ town, born, eye, canvas, renderer, scene, cam, size, visit }) {
-    Object.assign(this, { town, born, eye, canvas, renderer, scene, cam, size, visit })
+  constructor({ town, born, eye, canvas, renderer, scene, cam, draw, size, visit }) {
+    Object.assign(this, { town, born, eye, canvas, renderer, scene, cam, draw, size, visit })
     this.changes = new Map(); this.grow = null; this.film = null; this.stale = true
   }
   reset() { this.stop(); this.changes.clear(); this.stale = true }
@@ -115,7 +115,7 @@ export class Share {
     const whole = this.eye.mode === 'map' && !this.eye.visit && !this.grow, was = this.eye.zoom, bare = document.body.classList.contains('noside')
     const frame = () => { this.size(); this.eye.cut = true; this.eye.update(0) }
     if (whole) { document.body.classList.add('noside'); this.eye.zoom = Math.min(was, 0.86); frame() }
-    this.renderer.render(this.scene, this.cam) // the drawing buffer is only readable straight after drawing
+    this.draw() // the drawing buffer is only readable straight after drawing
     this.compose(c, f.head, f.line, f.note).toBlob((b) => this.save(b, `${f.head}-town.png`), 'image/png')
     if (whole) { document.body.classList.toggle('noside', bare); this.eye.zoom = was; frame() }
     return c

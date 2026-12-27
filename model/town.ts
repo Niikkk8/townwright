@@ -54,6 +54,7 @@ const PAINTS = (name) => name.includes('roof-flat-border') ? { '15,3': TRIM, '13
 const ROUND = ['tree_default', 'tree_oak', 'tree_default', 'tree_fat'], PINES = ['tree_pineRoundA', 'tree_pineDefaultA']
 const GREENS = [0x6fae52, 0x88bb58, 0x5a9a5e, 0xa3bf55, 0x74b06a], AUTUMN = [0xeba23c, 0xdd7a45, 0xe8b64a, 0xd96a55], DARK = [0x4d8a58, 0x3f7c62, 0x5b8f4e]
 const BARK = 0x8d6246
+const LEAVES = 'vec2 lp = vec2(vP.x + vP.y * .7, vP.z - vP.y * .4); float a = texture2D(nz, lp * .9).b, c = texture2D(nz, lp * 2.6).g, near = 1. - smoothstep(.04, .2, fwidth(vP.x)); rough = .95; if (vM < 1.5) { diffuseColor.rgb *= 1. + ((a - .5) * 1.1 + (c - .5) * .7) * near; relief = (a * .11 + c * .05) * near; } else { relief = c * .02 * near; diffuseColor.rgb *= .85 + .3 * c; }'
 const SWAY = 'float sw = sin(now * 1.25 + iw[3].x * .31 + iw[3].z * .17) + .5 * sin(now * 2.3 + iw[3].x); if (mk > .5) { transformed.x += sw * .02 * position.y; transformed.z += sw * .012 * position.y; } transformed *= step(clear, distance(iw[3].xyz, cameraPosition));'
 // Openings are drawn, not built: a dark back plane shifted by the view angle, so they read as deep.
 const HOLES = `
@@ -62,36 +63,39 @@ float rect(vec2 p, vec2 b){ vec2 d = abs(p) - b; return max(d.x, d.y); }
 float hole(vec2 p, vec2 b, float arch){ float d = rect(p, b); if (arch > .5) { vec2 q = p - vec2(0., b.y - b.x); d = max(d, q.y > 0. ? length(q) - b.x : -1.); } return d; }
 vec3 ground(float k){ int h = int(floor(k / 10.)); float l = floor(k - float(h) * 10.); vec3 c = h == 0 ? hues[0] : h == 1 ? hues[1] : h == 2 ? hues[2] : h == 3 ? hues[3] : h == 4 ? hues[4] : h == 5 ? hues[5] : h == 6 ? hues[6] : h == 7 ? hues[7] : h == 8 ? hues[8] : h == 9 ? hues[9] : hues[10];
   float fine = texture2D(nz, vP.xz * .085).g; vec3 r;
-  if (l > 8.5) { vec2 s = vP.xz / .42; s.x += step(1., mod(s.y, 2.)) * .5; vec2 e = min(fract(s), 1. - fract(s)) * .42; float joint = (1. - smoothstep(.012, .012 + fwidth(vP.x), min(e.x, e.y))) * (1. - smoothstep(.04, .14, fwidth(vP.x))); float stone = fract(sin(dot(floor(s), vec2(41.3, 289.1))) * 43758.5); r = mix(c, vec3(.84, .75, .62), .80) * (.91 + .09 * stone + .04 * fine) * (1. - .2 * joint); }
+  if (l > 8.5) { vec2 s = vP.xz / .42; s.x += step(1., mod(s.y, 2.)) * .5; vec2 e = min(fract(s), 1. - fract(s)) * .42; float joint = (1. - smoothstep(.012, .012 + fwidth(vP.x), min(e.x, e.y))) * (1. - smoothstep(.04, .14, fwidth(vP.x))); float stone = fract(sin(dot(floor(s), vec2(41.3, 289.1))) * 43758.5); r = mix(c, vec3(.84, .75, .62), .80) * (.84 + .2 * stone + .08 * fine) * (1. - .3 * joint); relief = smoothstep(0., .04, min(e.x, e.y)) * .02 * (1. - smoothstep(.04, .14, fwidth(vP.x))) + fine * .008; }
   else if (l > 7.5) { glow += c * c * .8; r = mix(c * c * .72, vec3(.96, .93, .87), .12); } // the edge line
   else { r = mix(c, vec3(.90, .86, .76), .14 + l * .09); glow += c * c * mix(.10, .05, l / 6.); if (abs(vNl.y) < .5) r *= mix(vec3(1.), c, .7) * .92;
     else { float open = 1. - smoothstep(.1, 2.4, hmap(2, vP.xz) - vP.y), m = texture2D(nz, vP.xz * .012).r; float grass = open * smoothstep(.14, .36, m * .7 + fine * .3), speck = texture2D(nz, vP.xz * .41).b, far = smoothstep(.05, .3, fwidth(vP.x));
       vec3 turf = mix(vec3(.25, .43, .13), vec3(.42, .56, .19), smoothstep(.3, .7, fine)) * (1. + (speck - .5) * .5 * (1. - far));
       vec2 tile = abs(fract(vP.xz / .9) - .5); // the yards in front of houses are paved in squares
       float seam = smoothstep(.5 - .02 - fwidth(vP.x), .5 - .02, max(tile.x, tile.y)) * (1. - smoothstep(.04, .12, fwidth(vP.x)));
-      r = mix(r * (.95 + .1 * fine) * (1. - .12 * seam), turf, grass * .85); } } // meadow where nothing stands
+      r = mix(r * (.95 + .1 * fine) * (1. - .12 * seam), turf, grass * .85); relief = (1. - grass) * (1. - seam) * .012 + grass * speck * .09 * (1. - far); rough = mix(.82, 1., grass); } } // meadow where nothing stands
   return r;
 }
 vec3 road(){ // asphalt with a dashed middle line and a kerb
   float fine = texture2D(nz, vP.xz * .3).b, aa = fwidth(vP.z) * .6;
   vec3 c = vec3(.105, .13, .165) + (fine - .5) * .035;
   if (vNl.y < .5) return c;
+  float grit = texture2D(nz, vP.xz * 1.7).g; relief = grit * .012 * (1. - smoothstep(.02, .1, aa)); rough = .62 + .3 * texture2D(nz, vP.xz * .06).r; c *= .82 + .36 * grit;
   float mid = 1. - smoothstep(.035, .035 + aa, abs(vL.z - .5) * vS.z), dash = step(.45, fract(vP.x * .8)), edge = smoothstep(.0, aa, .09 - min(vL.z, 1. - vL.z) * vS.z);
   return mix(c, vec3(.82, .78, .62), max(mid * dash, edge * .55) * (1. - smoothstep(.06, .2, aa)));
 }
 void cladding(inout vec3 col){
-  if (vK.y < .1 || vK.y > 1.5 || abs(vNl.y) > .5) return;
+  if (abs(vNl.y) > .5) return;
+  { float big = texture2D(nz, vec2(vP.x + vP.z, vP.y * 2.6) * .028).g, run = texture2D(nz, vec2((vP.x + vP.z) * .5, vP.y * .045)).b; col *= .9 + .18 * big - .07 * smoothstep(.55, .85, run); } // no wall is one flat colour: patches, and streaks where rain runs
+  if (vK.y < .1 || vK.y > 1.5) return;
   float wide = abs(vNl.z) > .5 ? vS.x : vS.z; vec2 p = vec2((abs(vNl.z) > .5 ? vL.x : vL.z) * wide, vL.y * vS.y);
   float aa = max(fwidth(p.x), fwidth(p.y)), near = 1. - smoothstep(.025, .09, aa);
   if (vK.y < .5) { // a board of code: a pale edge round it and a soft shadow under the top one
     float edge = min(min(p.x, wide - p.x), min(p.y, vS.y - p.y));
-    col = mix(col, col * 1.09 + .03, (1. - smoothstep(.03, .03 + aa, edge)) * near); return; }
+    col = mix(col, col * 1.09 + .03, (1. - smoothstep(.03, .03 + aa, edge)) * near); relief = smoothstep(0., .035, edge) * .012 * near; return; }
   float kind = fract(vK.x * 5.3);
   if (kind < .4) { vec2 s = vec2(p.x / .34, p.y / .13); s.x += step(1., mod(s.y, 2.)) * .5; vec2 e = min(fract(s), 1. - fract(s)) * vec2(.34, .13);
     float joint = 1. - smoothstep(.009, .009 + aa, min(e.x, e.y)), one = fract(sin(dot(floor(s), vec2(12.9, 78.2))) * 43758.5);
-    col *= 1. + near * ((one - .5) * .2 - joint * .2); }
-  else if (kind < .72) col *= 1. - near * (.24 * (1. - smoothstep(0., .035 + aa, mod(p.y, .17))) - .06 * fract(p.y / .17));
-  else col *= .96 + .09 * texture2D(nz, p * .21).b;
+    col *= 1. + near * ((one - .5) * .34 - joint * .28); relief = (smoothstep(0., .022, min(e.x, e.y)) * .016 + one * .004) * near; rough = .82 + one * .15; }
+  else if (kind < .72) { col *= 1. - near * (.24 * (1. - smoothstep(0., .035 + aa, mod(p.y, .17))) - .06 * fract(p.y / .17)); relief = -fract(p.y / .17) * .022 * near; rough = .7; }
+  else { float a1 = texture2D(nz, p * .21).b, a2 = texture2D(nz, p * .83).g; col *= .9 + .14 * a1 + .07 * a2; relief = (a1 * .006 + a2 * .006) * near; }
 }
 void holes(inout vec3 col){
   vec3 n = vNl; if (abs(n.y) > .5 || vK.y < .5 || n.z > .5) return;
@@ -109,6 +113,7 @@ void holes(inout vec3 col){
     col = mix(col, trim, (1. - smoothstep(-aa, aa, hole(f, b + vec2(.055), ar))) * soft); if (!arch) col = mix(col, trim, (1. - smoothstep(-aa, aa, rect(f + vec2(0., b.y + .08), vec2(b.x + .11, .045)))) * soft); return; }
   vec3 v = normalize(vP - cameraPosition), t = abs(n.z) > .5 ? vec3(1., 0., 0.) : vec3(0., 0., 1.); float into = max(.12, abs(dot(v, n))), deep = arch ? .55 : .17;
   vec2 g = f + vec2(dot(v, t), v.y) / into * deep; float e = hole(g, b, ar);
+  rough = mix(rough, .07, step(e, 0.) * soft); metal = .25 * step(e, 0.) * soft; relief = -.03 * step(e, 0.) * soft;
   vec3 inside = e < 0. ? (arch ? vec3(.17, .20, .26) : vec3(.20, .29, .37)) * mix(.8, 1.15, smoothstep(b.y, -b.y, g.y)) : vec3(.62);
   if (!arch && fract(rnd * 57.3) < .5) glow += vec3(1., .62, .27) * mix(.75, 1.25, fract(rnd * 31.)) * (1. - smoothstep(-aa, aa, d));
   col = mix(vK.z > .5 ? inside * (e < 0. ? 1. : .9) : col * inside, col, smoothstep(-aa, aa, d));
@@ -148,7 +153,7 @@ export class Town {
     const boxMat = white({ color: 0xffffff, common: HOLES, vert: UNPACK + 'attribute vec4 iK; varying vec3 vK, vC, vD;', begin: 'vK = iK.xyw; vK.z = step(.5, iK.z); vC = unpack(iK.z); vD = unpack(iK.w);', front: 'diffuseColor.rgb *= vK.x > 9. ? ground(vK.x - 9.99) : vK.x < -2.5 ? road() : vK.x < -1.5 ? vec3(.035, .36, .19) : vK.z > .5 ? (vK.y < -.5 ? mix(vC, vec3(.93, .89, .80), step(.5, fract(vP.z * 1.9)) * step(.5, abs(vNl.y) + abs(vNl.x))) : vC) : vK.x < 0. ? vec3(.80, .84, .88) : mix(vec3(.93, .935, .94), vec3(.985, .985, .98), fract(vK.x * 3.7)); if (vK.y > .1 && vK.y < .5) diffuseColor.rgb *= 1. - mix(.74, .22, smoothstep(30., 80., distance(vP, cameraPosition))) * smoothstep(.55, .95, night); if (vK.z > .5) glow += diffuseColor.rgb * .13; if (vK.x > -1.5 && vK.x < 9.) cladding(diffuseColor.rgb); holes(diffuseColor.rgb);' })
     this.box = new Pool(crate(), boxMat, files.length * 54 + 14000, { iK: 4 })
     this.pools = new Map(); this.plainMat = white({}); this.trim = new Map(); this.root.add(this.box.m)
-    this.glass = white({ front: 'float gk = clamp(vL.y * .8 + vL.x * .45 - .15, 0., 1.), streak = smoothstep(.06, .0, abs(fract((vL.x - vL.y) * .7 + .15) - .5) - .07); diffuseColor.rgb = mix(vec3(.035, .075, .13), vec3(.22, .42, .60), gk) + streak * .10; if (night > 0.) { float on = step(.45, fract(sin(dot(floor(vP.xy * 1.7), vec2(12.99, 78.23))) * 43758.5)); glow += vec3(1.3, .78, .32) * on * mix(1., .7, vL.y); }' })
+    this.glass = white({ front: 'rough = .05; metal = .45; float gk = clamp(vL.y * .8 + vL.x * .45 - .15, 0., 1.), streak = smoothstep(.06, .0, abs(fract((vL.x - vL.y) * .7 + .15) - .5) - .07); diffuseColor.rgb = mix(vec3(.035, .075, .13), vec3(.22, .42, .60), gk) + streak * .10; if (night > 0.) { float on = step(.45, fract(sin(dot(floor(vP.xy * 1.7), vec2(12.99, 78.23))) * 43758.5)); glow += vec3(1.3, .78, .32) * on * mix(1., .7, vL.y); }' })
     this.lines = new Map() // one set of boards per folder, so what is off screen is not drawn
     for (const f of files) this.houses.set(f.path, this.make(f.path, f.lines))
     const list = [...this.houses.values()].map((b) => ({ path: b.path, b })); this.plan = (saved && recall(saved, list)) ?? plan(list); this.paint()
@@ -301,7 +306,7 @@ export class Town {
   tree(x, y, z, s, big = 0) { // round, or a pine, in the colours of early autumn
     const q = hash('t' + x.toFixed(2) + z.toFixed(2)), pine = q < 0.2 + big * 0.12, warm = !pine && (q * 31) % 1 < 0.16, name = 'nat/' + (pine ? PINES[(q * 400 | 0) % 2] : ROUND[(q * 300 | 0) % 4] + (warm ? '_fall' : ''))
     const leaf = pine ? DARK[(q * 90 | 0) % 3] : warm ? AUTUMN[(q * 400 | 0) % 4] : GREENS[(q * 300 | 0) % 5]
-    const p = this.pool(name, false, { leafsGreen: WALL, leafsDark: WALL, leafsFall: WALL, all: TRIM }, material({ painted: true, begin: SWAY })), i = this.take(p)
+    const p = this.pool(name, false, { leafsGreen: WALL, leafsDark: WALL, leafsFall: WALL, all: TRIM }, material({ painted: true, begin: SWAY, front: LEAVES })), i = this.take(p)
     p.x.iP.array.set([leaf, BARK, 0, 0], i * 4); const o = { x, y, z, s, p, i, k: 1 }; this.plant(o); return o
   }
   plant({ x, y, z, s, k, p, i }) { const size = s * k * 1.55; p.put(i, x, y, z, size, size, size, (x * 7 + z * 3) % 6); p.touch(i, 1) }

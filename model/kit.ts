@@ -43,8 +43,8 @@ export function geometry(name, paint = {}, unit = true) {
 }
 // The one material for every model. iP holds this copy's four paints as packed numbers: wall, trim, accent, roof.
 const made = new Map()
-export function material({ painted = false, moving = false, begin = '' } = {}) {
-  const key = painted + '|' + moving + '|' + begin
+export function material({ painted = false, moving = false, begin = '', front = '' } = {}) {
+  const key = painted + '|' + moving + '|' + begin + '|' + front
   let m = made.get(key)
   if (m) return m
   m = white({
@@ -52,8 +52,9 @@ export function material({ painted = false, moving = false, begin = '' } = {}) {
     vert: UNPACK + 'attribute float mk; varying float vM;' + (painted ? 'attribute vec4 iP;' : ''),
     begin: 'vM = mk;' + (painted ? 'if (mk > .5 && mk < 4.5) vColor.rgb = color.rgb * unpack(mk < 1.5 ? iP.x : mk < 2.5 ? iP.y : mk < 3.5 ? iP.z : iP.w);' : '') + begin,
     common: 'varying float vM;',
+    // roofs are laid in courses of tiles, each a little different
     // glass: deep blue with a slanting shine, and some rooms are lit at night
-    front: 'if (vM > 4.5) { float s = smoothstep(.07, .0, abs(fract((vP.x + vP.z) * .55 - vP.y * .8) - .5) - .12); diffuseColor.rgb = mix(vec3(.045, .10, .18), vec3(.20, .42, .62), clamp(vL.y * .9 + .1, 0., 1.)) + s * .08; if (night > 0.) glow += vec3(1.25, .76, .32) * step(.55, fract(sin(dot(floor(vP.xz * 1.3 + vP.y * 2.1), vec2(12.99, 78.23))) * 43758.5)); }',
+    front: front || 'if (vM > 3.5 && vM < 4.5 && vNw.y < .985) { vec2 t = vec2((vP.x + vP.z) / .2, vP.y / .11); t.x += step(1., mod(t.y, 2.)) * .5; float near = 1. - smoothstep(.02, .07, fwidth(vP.x)), one = fract(sin(dot(floor(t), vec2(12.9, 78.2))) * 43758.5); diffuseColor.rgb *= 1. + near * ((one - .5) * .3 - .22 * (1. - smoothstep(0., .22, fract(t.y)))); relief = -fract(t.y) * .025 * near; rough = .55 + one * .25; }\n    if (vM > 4.5) { rough = .07; metal = .4; float s = smoothstep(.07, .0, abs(fract((vP.x + vP.z) * .55 - vP.y * .8) - .5) - .12); diffuseColor.rgb = mix(vec3(.045, .10, .18), vec3(.20, .42, .62), clamp(vL.y * .9 + .1, 0., 1.)) + s * .08; if (night > 0.) glow += vec3(1.25, .76, .32) * step(.55, fract(sin(dot(floor(vP.xz * 1.3 + vP.y * 2.1), vec2(12.99, 78.23))) * 43758.5)); }',
   })
   m.vertexColors = true
   made.set(key, m)

@@ -4,25 +4,24 @@ import { live, Tape, tapeIn } from '../web/feed.ts'
 import { Cam } from './cam.ts'
 import { Guide } from './guide.ts'
 import { Life } from './life.ts'
+import { post } from './post.ts'
 import { Light, SKY, uni, white } from './light.ts'
 import { Share } from './share.ts'
 import { Sound } from './sound.ts'
 import { Town } from './town.ts'
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search), manual = q.has('manual'), canvas = $('view'), count = (n, w) => `${n.toLocaleString('en')} ${w}${n === 1 ? '' : 's'}`
 await Promise.all(['600 40px "JetBrains Mono"', '600 16px "Familjen Grotesk"'].map((f) => document.fonts.load(f, 'Aa{}')))
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: manual }); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 0.98
-const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(37, 1, 0.3, 900), light = new Light(renderer, scene), town = new Town(renderer, scene), life = new Life(scene, town), eye = new Cam(cam, town); cam.layers.enable(1); cam.layers.enable(2); light.sun.shadow.camera.layers.enable(2)
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: manual }); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 0.98
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(37, 1, 0.3, 900), light = new Light(renderer, scene), town = new Town(renderer, scene), life = new Life(scene, town), eye = new Cam(cam, town), lens = post(renderer, scene, cam), paint = () => lens.draw(); cam.layers.enable(1); cam.layers.enable(2); light.sun.shadow.camera.layers.enable(2)
 // sea: paler and foaming at the shore, moving ripples further out, the sun caught on their faces
 const SEA = `float sh = max(hmap(2, vP.xz), hmap(1, vP.xz)), nzz = texture2D(nz, vP.xz * .018 + now * vec2(.006, .003)).g, shore = smoothstep(-1., -.1, sh);
   vec3 w = mix(deep * .84, shoal, shore * .85 + (nzz - .5) * .22);
   vec2 a = vP.xz * .045 + now * vec2(.011, .007), b = vP.xz * .11 - now * vec2(.009, .016);
   float h = texture2D(nz, a).g + texture2D(nz, b).g * .6, hx = texture2D(nz, a + vec2(.012, 0.)).g + texture2D(nz, b + vec2(.012, 0.)).g * .6, hz = texture2D(nz, a + vec2(0., .012)).g + texture2D(nz, b + vec2(0., .012)).g * .6;
   vec3 up = normalize(vec3((h - hx) * 2.4, 1., (h - hz) * 2.4)), eyeDir = normalize(cameraPosition - vP);
-  w *= 1. + (up.x - up.z) * .45;
-  w = mix(w, vec3(.78, .88, .93), pow(1. - max(0., dot(eyeDir, up)), 3.) * .5);
-  float glint = pow(max(0., dot(reflect(-normalize(vec3(-.3, .62, -.72)), up), eyeDir)), 140.);
+  float calm = smoothstep(.15, 1.6, fwidth(vP.x)); wn = normalize(mix(up, vec3(0., 1., 0.), calm * .85)); rough = mix(.09, .34, calm); // the sky and the sun show in it
   float ring = fract(shore * 2.6 - now * .11 + nzz * .7), foam = smoothstep(.80, .93, ring) * smoothstep(.02, .2, shore) * (1. - shore * .45);
-  diffuseColor.rgb = mix(w, vec3(.97), max(foam * .75, smoothstep(.25, .8, glint) * (1. - night * .8) * (1. - smoothstep(.08, .5, fwidth(vP.x)) * .75)));`
+  diffuseColor.rgb = mix(w * .62, vec3(.93), foam * .75); rough = mix(rough, .9, foam);`
 const sea = new THREE.Mesh(new THREE.CircleGeometry(2600, 64).rotateX(-Math.PI / 2), white({ color: 0xffffff, common: '', front: SEA })); sea.position.y = -1; sea.receiveShadow = true; scene.add(sea)
 const live0 = !$('tape'), slot = () => SLUG + ':' + town.name, keep = () => { try { return live0 ? localStorage.getItem(slot()) : null } catch { return null } }, store = () => { try { localStorage.setItem(slot(), town.save()) } catch {} }
 let now = 0, tape = null, guide = null, dusk = 0, when = 0, sound = new Sound(), ready = false, ratio = Math.min(devicePixelRatio, 1.5), picked = null
@@ -39,7 +38,7 @@ function apply(m, instant = false) {
     const j = life.job(b, m, who); if (instant || m.bulk) { j.finish(town, now - (instant ? 30 : 0)); b.grown = instant ? 1 : b.grown; if (b.rows.length !== m.total) { state.missed++; console.warn('town and file disagree', m.path) } if (who) who.jobs.pop(); else life.loose.pop() } else j.total = m.total
   } else if (m.type === 'gone') { stale = true; share.gone(m.path); const b = town.houses.get(m.path); if (b) { life.hurry(b, now); for (const a of life.list.values()) { a.jobs = a.jobs.filter((j) => j.b !== b); if (a.house === b) a.house = null } town.remove(m.path) } }
 }
-const share = new Share({ town, born, eye, canvas, renderer, scene, cam, size: () => size(), visit: (path) => { const b = town.houses.get(path); if (b) act.visit(b, b.high) } })
+const share = new Share({ town, born, eye, canvas, renderer, scene, cam, draw: paint, size: () => size(), visit: (path) => { const b = town.houses.get(path); if (b) act.visit(b, b.high) } })
 guide = new Guide(town, cam, { map: () => act.map(), folder: (n) => act.folder(n), visit: (b, y) => act.visit(b, y) })
 function time(t, snap) { when = t; document.body.classList.toggle('night', t === 2); $('night').textContent = ['Day', 'Dusk', 'Night'][t]; if (snap) light.sky((dusk = t)) }
 function director() { // who to watch: your pick, else whoever is building, else whoever is reading
@@ -90,7 +89,7 @@ canvas.addEventListener('pointermove', (e) => { const o = touch.get(e.pointerId)
 canvas.addEventListener('pointerup', (e) => { touch.delete(e.pointerId); if (drag?.far < 6) { const h = town.hit(cam.position, ray(e).clone()); const o = town.folderOn(cam.position, ray(e).clone()); if (h) act.visit(h.b, h.p.y - h.b.lot.y); else if (o && o.n.depth) act.folder(o.n) } }); canvas.addEventListener('pointercancel', (e) => touch.delete(e.pointerId))
 const wheel = (d) => { if (eye.mode === 'map' && !eye.visit) eye.zoom = Math.min(1.7, Math.max(0.28, eye.zoom * Math.exp(d * 0.001))); else { if (eye.mode !== 'free' || eye.visit) act.free(); cam.getWorldDirection(V); eye.pv.addScaledVector(V, -d * 0.12 * (0.4 + Math.min(4, eye.p.y / 20))); eye.boost = 0 } }
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); wheel(e.deltaY) }, { passive: false })
-function size() { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.fov = cam.aspect < 1 ? 50 : 37; const r = guide?.room() ?? 0; eye.room = (innerWidth - r) / innerHeight; if (r) cam.setViewOffset(innerWidth, innerHeight, r / 2, 0, innerWidth, innerHeight); else cam.clearViewOffset(); cam.updateProjectionMatrix() }
+function size() { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); lens.size(innerWidth, innerHeight, ratio); cam.aspect = innerWidth / innerHeight; cam.fov = cam.aspect < 1 ? 50 : 37; const r = guide?.room() ?? 0; eye.room = (innerWidth - r) / innerHeight; if (r) cam.setViewOffset(innerWidth, innerHeight, r / 2, 0, innerWidth, innerHeight); else cam.clearViewOffset(); cam.updateProjectionMatrix() }
 addEventListener('resize', size); size()
 const held = (m) => { const a = life.list.get(m.id ?? m.by); return a ? a.jobs.length > 0 || (!!a.fly && m.type !== 'agent') || (m.type === 'edit' && !!a.fly) || (m.type === 'agent' && m.state === 'read' && !!m.path && !!a.house && a.scan < 0.9) : m.type === 'edit' && !m.by && life.loose.length > 0 }
 let slow = 12, tick = 0
@@ -100,7 +99,7 @@ function frame(dt, draw = true) {
   town.lit = false; life.update(dt, now); eye.update(dt); town.flush(); if (town.lit) light.dirty = true
   light.update(cam, eye.t, true); if ((tick += dt) > 0.12) { tick = 0; if (point) { const r = ray(point).clone(), h = town.hit(cam.position, r), o = h ? { n: town.folderOf(h.b.path) } : town.folderOn(cam.position, r), low = cam.position.y - town.groundAt(cam.position.x, cam.position.z) < 13; guide.hover(low ? null : o?.n ?? null, 'town', h?.b ?? null); point = null } hud() }
   if (dusk !== when) { dusk += Math.sign(when - dusk) * Math.min(Math.abs(when - dusk), dt / 2.2); light.sky(dusk) } if (dusk) lamps(); sound.tick(now, life.busyNow, dusk / 2)
- if (draw) { town.detail(cam, (innerHeight * ratio) / (2 * Math.tan((cam.fov * Math.PI) / 360))); guide.frame(dt); renderer.render(scene, cam); share.drawn(); tags() }
+ if (draw) { town.detail(cam, (innerHeight * ratio) / (2 * Math.tan((cam.fov * Math.PI) / 360))); guide.frame(dt); paint(); share.drawn(); tags() }
 }
 let last = performance.now()
 const loop = (t) => { const ms = t - last; last = t; frame(Math.min(0.05, ms / 1000)); if (ready && ms < 70 && now > 3) { slow = slow * 0.98 + ms * 0.02; if (now > 6 && slow > 21 && ratio > 0.75) { ratio = Math.max(0.75, ratio - 0.15); slow = 12; size() } } requestAnimationFrame(loop) }
