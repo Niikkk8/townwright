@@ -1,6 +1,7 @@
 // One camera, four ways of using it: follow an agent, read a file, walk about, see everything.
 import * as THREE from 'three'
 import { WIDE } from './screens.ts'
+import { LOOK } from './look.ts'
 
 const HOLD = 4 // seconds before follow may jump to another agent
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
@@ -25,18 +26,20 @@ export class Camera {
   overview() {
     const b = this.world()?.bounds
     if (!b) return
-    const half = Math.tan((this.eye.fov * Math.PI) / 360), yaw = 0.2, pitch = 0.82
+    const half = Math.tan((this.eye.fov * Math.PI) / 360), yaw = LOOK.draft ? -0.17 : 0.2, pitch = LOOK.draft ? 0.62 : 0.82
     const back = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
     const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), up = back.clone().cross(right)
     const corners = [0, 1, 2, 3].flatMap((i) => [0, 2.5].map((y) => new THREE.Vector3(i & 1 ? b.max.x : b.min.x, y, i & 2 ? b.max.z : b.min.z)))
+    if (LOOK.draft) { corners.length = 0; const s = this.world().paper?.size; for (const x of [Math.min(b.min.x - 1, (s?.x0 ?? 0) + 8), Math.max(b.max.x + 1, (s?.x1 ?? 0) - 8)]) corners.push(new THREE.Vector3(x, 0, b.max.z + 14.5), new THREE.Vector3(x, this.world().paper?.size?.top ?? 24, b.min.z - 19)) } // the title in front, and the elevation on the wall behind
     // the distance at which every corner is inside the frame, with room for the cards
-    const fit = (at) => Math.max(...corners.map((c) => { const v = c.clone().sub(at), near = v.dot(back); return near + Math.max(Math.abs(v.dot(right)) / (half * this.eye.aspect * 0.9), Math.abs(v.dot(up)) / (half * 0.78)) }))
+    const fit = (at) => Math.max(...corners.map((c) => { const v = c.clone().sub(at), near = v.dot(back); return near + Math.max(Math.abs(v.dot(right)) / (half * this.eye.aspect * (LOOK.draft ? 0.95 : 0.9)), Math.abs(v.dot(up)) / (half * (LOOK.draft ? 0.92 : 0.78))) }))
     const at = new THREE.Vector3()
     for (let step = 16; step > 0.2; step /= 2) for (const s of [-step, step]) if (fit(at.clone().setZ(at.z + s)) < fit(at)) at.z += s
     // then slide until there is as much floor above the middle as below it
     for (let k = 0; k < 6; k++) {
       const d = fit(at), ys = corners.map((c) => { const v = c.clone().sub(at); return v.dot(up) / ((d - v.dot(back)) * half) })
-      at.z -= ((Math.max(...ys) + Math.min(...ys)) / 2) * d * half / Math.sin(pitch)
+      at.z -= ((Math.max(...ys) + Math.min(...ys)) / 2 - (LOOK.draft ? 0.05 : 0)) * d * half / Math.sin(pitch)
+      if (LOOK.draft) { const xs = corners.map((c) => { const v = c.clone().sub(at); return v.dot(right) / (d - v.dot(back)) }), off = ((Math.max(...xs) + Math.min(...xs)) / 2) * d; at.x += off * Math.cos(yaw); at.z -= off * Math.sin(yaw) } // the sheet is not square to the eye, so neither is its middle
     }
     this.want.at.copy(at); this.want.yaw = yaw; this.want.pitch = pitch; this.want.dist = fit(at)
   }
@@ -95,7 +98,7 @@ export class Camera {
       if (f?.typing) this.last = { file: f, until: this.clock + 6 }
       if (f && world.files.has(f.path)) this.face(f)
       else this.overview()
-    } else if (this.mode === 'overview' && !this.touched) this.want.yaw = 0.2 + Math.sin(this.clock * 0.09) * 0.22
+    } else if (this.mode === 'overview' && !this.touched) this.want.yaw = LOOK.draft ? -0.13 + Math.sin(this.clock * 0.09) * 0.05 : 0.2 + Math.sin(this.clock * 0.09) * 0.22
     else if (this.mode === 'read' && this.file) this.face(this.file)
     else if (this.mode === 'walk') {
       const k = this.keys, f = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0), s = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0)
@@ -119,6 +122,7 @@ export class Camera {
   }
   pick(x, y) {
     const world = this.world()
+    if (LOOK.draft) return this.touch(x, y)
     this.ray.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), this.eye)
     const hit = this.ray.intersectObjects([...world.files.values()].flatMap((f) => (f.shown === null ? [f.face, f.solid] : [f.screen, f.face, f.solid])))[0]
     if (!hit) return null
@@ -126,11 +130,36 @@ export class Camera {
     this.hit = hit.object === f.screen ? null : f.tower.floors.find((q) => up >= q.y && up <= q.y + q.h)?.from ?? null
     return f
   }
+  // in the drawing a building has no mesh: the ray is tried against its floors, and against the sheet that is out
+  touch(x, y) {
+    this.ray.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), this.eye)
+    const o = this.ray.ray.origin, d = this.ray.ray.direction
+    let best = Infinity, found = null, line = null
+    for (const f of this.world()?.files.values() ?? []) {
+      if (!f.tower) continue
+      const p = f.node.position
+      if (f.shown !== null && f.roll > 0.9) {
+        const s = this.world().size(f), t = (p.z + s.z - o.z) / d.z
+        if (t > 0 && t < best && Math.abs(o.x + d.x * t - p.x) < WIDE / 2 && Math.abs(o.y + d.y * t - s.y) < s.h / 2) { best = t; found = f; line = null }
+      }
+      for (const q of f.tower.floors) {
+        if (q.open) continue
+        let a = 0.1, b = best
+        for (const [from, dir, lo, hi] of [[o.x, d.x, p.x - q.w / 2, p.x + q.w / 2], [o.y, d.y, q.y * f.grow, (q.y + q.h) * f.grow], [o.z, d.z, p.z - q.d, p.z]]) {
+          const u = (lo - from) / dir, v = (hi - from) / dir
+          a = Math.max(a, Math.min(u, v)); b = Math.min(b, Math.max(u, v))
+        }
+        if (a < b) { best = a; found = f; line = q.from }
+      }
+    }
+    this.hit = line
+    return found
+  }
   listen(view) {
     let down = null
     view.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, moved: 0 }; view.setPointerCapture(e.pointerId) })
     view.addEventListener('pointermove', (e) => {
-      if (!down) { const f = this.pick(e.clientX, e.clientY); view.style.cursor = f ? 'pointer' : ''; this.ui.hover(f, e.clientX, e.clientY); return }
+      if (!down) { const f = this.pick(e.clientX, e.clientY); this.over = f; view.style.cursor = f ? 'pointer' : ''; this.ui.hover(f, e.clientX, e.clientY); return }
       this.ui.hover(null)
       const dx = e.clientX - down.x, dy = e.clientY - down.y
       down.x = e.clientX; down.y = e.clientY; down.moved += Math.abs(dx) + Math.abs(dy)
@@ -139,7 +168,7 @@ export class Camera {
       if (this.mode === 'walk') { this.want.yaw -= dx * 0.005; this.want.pitch = clamp(this.want.pitch + dy * 0.004, 0.02, 1.45) }
       else { this.turn.yaw -= dx * 0.005; this.turn.pitch += dy * 0.004 }
     })
-    view.addEventListener('pointerleave', () => this.ui.hover(null))
+    view.addEventListener('pointerleave', () => { this.over = null; this.ui.hover(null) })
     view.addEventListener('pointerup', (e) => {
       const click = down && down.moved < 5
       down = null

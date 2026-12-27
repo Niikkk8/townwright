@@ -16,7 +16,7 @@ const FONTS = [...(process.argv[2] === 'paint' ? [['Bowlby One', 400, 'bowlby-on
 const css = FONTS.map(([n, w, p]) => `@font-face{font-family:"${n}";font-weight:${w};src:url(data:font/woff2;base64,${readFileSync(at(`node_modules/@fontsource/${p}/files/${p}-latin-${w}-normal.woff2`)).toString('base64')}) format("woff2")}`).join('\n')
 writeFileSync(at(DIST + 'index.html'), readFileSync(at(SRC + 'index.html'), 'utf8').replaceAll('%NAME%', NAME).replace('%FONTS%', () => css))
 // the licences of what ends up inside the page
-const LIC = [['three.js', 'three/LICENSE'], ...[...new Set(FONTS.map((f) => f[2]))].map((p) => [p, `@fontsource/${p}/LICENSE`])]
+const LIC = [['three.js', 'three/LICENSE'], ['routed-gothic', '../assets/fonts/RoutedGothic-LICENSE.md'], ...[...new Set(FONTS.map((f) => f[2]))].map((p) => [p, `@fontsource/${p}/LICENSE`])]
 writeFileSync(at(DIST + 'licenses.txt'), LIC.map(([n, p]) => `==== ${n}\n\n${readFileSync(at('node_modules/' + p), 'utf8').trim()}\n`).join('\n') + `\n==== 3D models\n\n${readFileSync(at('assets/CREDITS.md'), 'utf8').trim()}\n`)
 // the tapestry: its own script, put inside its page when the page is asked for
 if (DIST === 'dist-model/') {
@@ -24,11 +24,15 @@ if (DIST === 'dist-model/') {
   writeFileSync(at(DIST + 'tapestry.js'), `/*! three.js, MIT, (c) three.js authors */\n${t.outputFiles[0].text}`)
   writeFileSync(at(DIST + 'tapestry.html'), readFileSync(at('tapestry/index.html'), 'utf8').replace('%FONTS%', () => css))
 }
+// lettering of the drawing (?look=blueprint): traced from a draughtsman's template. Its plain dress comes first, so that the page can override it.
+const DRAWN = `\n@font-face{font-family:"Routed Gothic";font-weight:400;src:url(data:font/ttf;base64,${readFileSync(at('assets/fonts/RoutedGothic-Regular.ttf')).toString('base64')}) format("truetype")}
+.draft .sign,.draft #vignette{display:none}.draft,.draft body{background:#12171c}
+.draft .card,.draft #tip,.draft .tag,.draft #say{background:#f1e9d6;color:#12305a;border:1.5px solid #12305a;border-radius:0;box-shadow:0 0 0 3px #f1e9d6,0 5px 18px #0007;font-family:"Routed Gothic",system-ui}.draft h1,.draft b{font-weight:400!important}.draft #count,.draft #keys p,.draft #agents span,.draft .tag span{color:#4a5c78}.draft #where{color:#12305a}.draft #keys [aria-pressed=true]{background:#12305a;color:#f1e9d6;border-radius:0}.draft #mapbox{background:#0b2b56}`
 // the stage: the same feed, shown as code you can read while the agents write it
 if (DIST === 'dist-model/') {
   const s = await build({ entryPoints: [fileURLToPath(at('stage/main.ts'))], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, legalComments: 'none', loader: { '.glb': 'base64' } })
   writeFileSync(at(DIST + 'stage.js'), `/*! three.js, MIT, (c) three.js authors */\n(async()=>{${s.outputFiles[0].text}})()`)
-  writeFileSync(at(DIST + 'stage.html'), readFileSync(at('stage/index.html'), 'utf8').replaceAll('%NAME%', NAME).replace('%FONTS%', () => css))
+  writeFileSync(at(DIST + 'stage.html'), readFileSync(at('stage/index.html'), 'utf8').replaceAll('%NAME%', NAME).replace('%FONTS%', () => css + DRAWN))
 }
 // the program: one file for Node, and the hook beside it. Both are as far from the package's root as their source is, so that
 // '../dist-model/' and '../assets/' mean the same place in the source and in the package.

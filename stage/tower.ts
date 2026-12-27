@@ -4,6 +4,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { title } from './blocks.ts'
 import { LINE, code, fontFor } from './screens.ts'
 import { LOOK } from './look.ts'
+import { HATCH } from './fill.ts'
+import { STYLE, box as wires, run, seg } from './ink.ts'
 
 export const GAP = 0.09, BAR = 0.3 // between floors; the strip on each floor that carries its name
 const PAD = 0.14
@@ -83,20 +85,99 @@ export function shell(tower, accent) {
   return out
 }
 
+// ---- the same building as a drawing: lines, washes and lettering, in the order a draughtsman puts them down.
+// Order runs from 0 to 1: footprint to .15, uprights to .45, floors to .8, details to .95, names last.
+const FAINT = '#3f6fa6'
+export function draft(f, { near = false } = {}) {
+  const { floors, top } = f.tower, segs = [], boxes = [], names = [], new_ = !f.born && (f.fresh || f.soon || f.dated), line = new_ ? STYLE.phantom : STYLE.solid
+  const base = floors.at(-1), first = floors[0], from = (q) => (f.fresh ? 0.35 + 0.55 * (q.from / Math.max(1, f.lines.length)) : 0.36 + 0.36 * (q.y / top))
+  const outline = { px: 2.2, style: line }, thin = { px: 1.2, colour: LOOK.line2, style: line }, fine = { px: 1, colour: LOOK.line3, far: 44 }
+  // the plan
+  segs.push(...wires(base.w, 0, base.d, 0, 0.014, -base.d / 2, { ...outline, px: 2, from: 0, to: 0.14 }))
+  if (f.soon || f.fresh) for (const [x, z] of [[-1, 0], [1, 0], [-1, -1], [1, -1]]) { const px = x * (base.w / 2 + 0.22), pz = z * base.d - (z ? -0.0 : 0) + (z ? -0.22 : 0.22); segs.push(seg([px, 0, pz], [px, 0.5, pz], { px: 1.6, from: 0.05, to: 0.15 }), seg([px - 0.12, 0.014, pz], [px + 0.12, 0.014, pz], { px: 1.2, from: 0.05, to: 0.1 })) } // survey pegs
+  if (f.soon) return { segs, boxes, names }
+  boxes.push({ x: 0, y: 0.006, z: -base.d / 2, w: Math.min(base.w, 3.6), h: top, d: base.d, tone: '#08224a', hatch: HATCH.shadow, order: 0.16 })
+  const slim = Math.min(...floors.map((q) => q.w)) - 0.24, thinD = Math.min(...floors.map((q) => q.d)) - 0.24
+  boxes.push({ x: 0, y: 0, z: -thinD / 2 - 0.1, w: slim, h: top - 0.05, d: thinD, tone: LOOK.blueDeep, order: 0.4 })
+  floors.forEach((q, i) => {
+    const at = from(q), late = at + 0.1, z = -q.d / 2, u = q.y / top, v = (q.y + q.h) / top, l = -q.w / 2, r = q.w / 2, t = q.y + q.h
+    const tall = { ...outline, from: 0.15 + 0.3 * u, to: 0.15 + 0.3 * v }
+    if (q.open) { segs.push(...wires(q.w, q.h, q.d, 0, q.y, z, { px: 1.4, style: STYLE.phantom, colour: LOOK.line2 })); return } // it has been taken out to be read
+    for (const [x, zz] of [[l, 0], [r, 0]]) segs.push(seg([x, q.y, zz], [x, t, zz], tall))
+    segs.push(seg([r, q.y, -q.d], [r, t, -q.d], tall), seg([l, q.y, -q.d], [l, t, -q.d], { ...tall, style: new_ ? STYLE.phantom : STYLE.back, px: 1.6 }))
+    const lid = i === 0 ? { ...outline, from: at, to: late } : { ...thin, from: at, to: late }
+    segs.push(seg([l, t, 0], [r, t, 0], lid), seg([r, t, 0], [r, t, -q.d], lid), seg([l, t, 0], [l, t, -q.d], lid), seg([r, t, -q.d], [l, t, -q.d], { ...lid, style: i || new_ ? lid.style : STYLE.solid }))
+    segs.push(seg([l, q.y, 0], [r, q.y, 0], { ...fine, from: at, to: late }), seg([r, q.y, 0], [r, q.y, -q.d], { ...fine, from: at, to: late }))
+    boxes.push({ x: 0, y: q.y, z, w: q.w, h: q.h, d: q.d, tone: LOOK.wash[q.kind] ?? LOOK.wall, order: at + 0.02 })
+    // left side: the windows of a wall in the light
+    for (let zz = -0.45; zz > -q.d + 0.3; zz -= 0.55) if (q.h > 0.5) segs.push(seg([l - 0.004, q.y + 0.14, zz], [l - 0.004, t - 0.14, zz], { ...fine, far: 36, from: 0.75, to: 0.9 }))
+    if (!near) { // the code itself, as a draughtsman shows small text: a stroke for each line, as long and as far in as the line is
+      const cw = (q.w - PAD * 2 - 0.3) / 80
+      for (let k = 0; k < Math.min(q.show, Math.floor((q.h - BAR) / LINE)); k++) {
+        const text = f.lines[q.from + k] ?? '', a = text.search(/\S/), b = Math.min(80, text.trimEnd().length)
+        if (a < 0 || b - a < 1) continue
+        const y = t - BAR - (k + 0.5) * LINE, s = 0.72 + 0.2 * (1 - y / top)
+        segs.push(seg([l + PAD + 0.3 + a * cw, y, 0.004], [l + PAD + 0.3 + b * cw, y, 0.004], { px: 1.2, colour: FAINT, far: 40, from: s, to: s + 0.05 }))
+      }
+      names.push({ text: title(q), at: [l + PAD, t - BAR * 0.52, 0.02], size: 0.27, shift: [0, -0.35], vanish: 5.5, weight: 0.5, order: [Math.min(0.98, at + 0.12), Math.min(1, at + 0.24)], room: q.w - PAD * 2 - 0.55 })
+      names.push({ text: String(q.to - q.from), at: [r - PAD, t - BAR * 0.52, 0.02], size: 0.22, shift: [0, -0.35], vanish: 5.5, align: 'right', colour: LOOK.line2, order: [Math.min(0.98, at + 0.2), Math.min(1, at + 0.25)] })
+    }
+    if (q.tested) boxes.push({ x: l - 0.12, y: t - 0.26, z: 0.02, w: 0.2, h: 0.2, d: 0.06, tone: LOOK.mint, hatch: HATCH.flat, order: 0.86 }) // a test file that imports this one names it
+    if (q.todo) { segs.push(seg([r + 0.06, t - 0.3, 0.02], [r + 0.06, t + 0.42, 0.02], { px: 1.6, from: 0.8, to: 0.9 })); boxes.push({ x: r + 0.23, y: t + 0.2, z: 0.02, w: 0.32, h: 0.2, d: 0.03, tone: LOOK.gold, hatch: HATCH.flat, order: 0.88 }) }
+  })
+  // the roof: a parapet, and what a flat roof has on it
+  const q = first
+  if (!q.open) {
+    const y = q.y + q.h, at = { from: 0.8, to: 0.92 }, w = q.w, d = q.d
+    segs.push(...wires(w - 0.3, 0, d - 0.3, 0, y + 0.012, -d / 2, { px: 1, colour: LOOK.line2, far: 80, ...at }))
+    let n = Math.floor(w * 997 + q.h * 131 + f.lines.length * 17) % 97
+    const rnd = () => (n = (n * 53 + 11) % 97) / 97, kind = rnd(), x = (rnd() - 0.5) * (w - 1.8), z = -d * 0.68, o = { px: 1.2, far: 40, ...at }
+    if (kind < 0.35) { // a water tank on legs
+      boxes.push({ x, y: y + 0.28, z, w: 0.46, h: 0.5, d: 0.46, tone: LOOK.roof, order: 0.9, far: 40 })
+      const ring = (yy, r) => run(Array.from({ length: 13 }, (_, i) => [x + Math.cos((i / 6) * Math.PI) * r, yy, z + Math.sin((i / 6) * Math.PI) * r]), o)
+      segs.push(...ring(y + 0.28, 0.32), ...ring(y + 0.78, 0.32)); for (let i = 0; i < 6; i++) { const a = (i / 3) * Math.PI, c = [x + Math.cos(a) * 0.32, z + Math.sin(a) * 0.32]; segs.push(seg([c[0], y + 0.28, c[1]], [c[0], y + 0.78, c[1]], { ...o, colour: LOOK.line3 }), seg([c[0], y + 0.78, c[1]], [x, y + 0.98, z], o)); if (i % 2) segs.push(seg([c[0], y, c[1]], [c[0], y + 0.28, c[1]], o)) }
+    } else if (kind < 0.7) { // the head of a stair, and a mast
+      segs.push(...wires(0.8, 0.5, 0.6, x, y, z, o), ...wires(0.24, 0.36, 0, x, y, z + 0.31, { ...o, colour: LOOK.line3 }), seg([x + 0.75, y, z], [x + 0.75, y + 1.3, z], o)); boxes.push({ x, y, z, w: 0.8, h: 0.5, d: 0.6, tone: LOOK.roof, order: 0.9, far: 40 })
+      for (const h of [0.8, 1, 1.2]) segs.push(seg([x + 0.75 - 0.24 + h * 0.08, y + h, z], [x + 0.75 + 0.24 - h * 0.08, y + h, z], o))
+    } else for (let i = 0; i < 3; i++) { // panels tipped to the light
+      const px = -0.7 + i * 0.7, p = [[px - 0.27, y + 0.08, z + 0.3], [px + 0.27, y + 0.08, z + 0.3], [px + 0.27, y + 0.42, z - 0.25], [px - 0.27, y + 0.42, z - 0.25]]
+      segs.push(...run([...p, p[0]], o), seg([px, y + 0.08, z + 0.3], [px, y + 0.42, z - 0.25], { ...o, colour: LOOK.line3 }), seg(p[2], [px + 0.27, y, z - 0.25], o), seg(p[3], [px - 0.27, y, z - 0.25], o))
+    }
+  }
+  // the front door, as a plan shows one: the leaf open, and the quarter circle it swings through
+  const hinge = -0.36, leaf = 0.72, o = { px: 1.2, colour: LOOK.line2, far: 72, from: 0.82, to: 0.95 }
+  segs.push(seg([hinge, 0.014, 0], [hinge, 0.014, leaf], o), ...run(Array.from({ length: 7 }, (_, i) => [hinge + Math.sin((i / 12) * Math.PI) * leaf, 0.014, Math.cos((i / 12) * Math.PI) * leaf]), o))
+  return { segs, boxes, names }
+}
+// the fronts only, for the few buildings close enough to have their code lettered in full
+export function fronts(tower) {
+  const list = tower.floors.filter((f) => !f.open).map((f) => { const p = new THREE.PlaneGeometry(f.w, f.h - 0.02).translate(0, f.y + f.h / 2, 0.006), uv = p.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (f.w / tower.wide), (f.y + uv.getY(i) * f.h) / tower.top); return p })
+  const g = list.length ? mergeGeometries(list) : new THREE.BufferGeometry()
+  for (const p of list) p.dispose()
+  return g
+}
+// a file name on one line or two, broken where a name breaks
+export function twoLines(name, most = 11) {
+  if (name.length <= most) return name
+  let best = -1
+  for (let i = 2; i < name.length - 1; i++) if ('.-_'.includes(name[i]) && (best < 0 || Math.abs(i - name.length / 2) < Math.abs(best - name.length / 2))) best = i
+  return best < 0 ? name : name.slice(0, best) + '\n' + name.slice(best)
+}
+
 // every floor's face on one canvas. near: the code itself under each name. Far: the name, big.
 export function facade(canvas, file, tower, accent, ppu, near) {
   const g = canvas.getContext('2d')
   g.letterSpacing = '0.01px'
-  g.fillStyle = LOOK.paper; g.fillRect(0, 0, canvas.width, canvas.height)
+  if (LOOK.draft) g.clearRect(0, 0, canvas.width, canvas.height); else { g.fillStyle = LOOK.paper; g.fillRect(0, 0, canvas.width, canvas.height) }
   for (const f of tower.floors) {
     const y = canvas.height - (f.y + f.h) * ppu, w = f.w * ppu, h = f.h * ppu, tint = '#' + colourOf(accent, f.kind).getHexString()
-    g.fillStyle = tint + '2b'; g.fillRect(0, y, w, near ? BAR * ppu : h)
-    g.fillStyle = tint; g.fillRect(0, y, 0.06 * ppu, h)
+    if (LOOK.draft) { g.fillStyle = LOOK.wash[f.kind] ?? LOOK.wall; g.fillRect(0, y, w, h); g.fillStyle = LOOK.line3; g.fillRect(PAD * ppu, y + BAR * ppu * 0.94, w - 2 * PAD * ppu, 1.5) }
+    else { g.fillStyle = tint + '2b'; g.fillRect(0, y, w, near ? BAR * ppu : h); g.fillStyle = tint; g.fillRect(0, y, 0.06 * ppu, h) }
     g.textBaseline = 'middle'; g.textAlign = 'left'
     if (near) {
-      g.fillStyle = LOOK.title; g.font = `700 ${0.17 * ppu}px "Familjen Grotesk", system-ui`
+      g.fillStyle = LOOK.title; g.font = `700 ${0.17 * ppu}px "${LOOK.face}", system-ui`
       g.fillText(title(f), PAD * ppu, y + BAR * ppu * 0.52, w - 1.1 * ppu)
-      g.textAlign = 'right'; g.fillStyle = LOOK.dim; g.font = `400 ${0.12 * ppu}px "Familjen Grotesk", system-ui`
+      g.textAlign = 'right'; g.fillStyle = LOOK.dim; g.font = `400 ${0.12 * ppu}px "${LOOK.face}", system-ui`
       g.fillText(f.to - f.from > f.show ? `${f.to - f.from} lines` : `line ${f.from + 1}`, w - PAD * ppu, y + BAR * ppu * 0.52)
       g.textAlign = 'left'
       const cw = (w - (PAD + 0.36) * ppu) / 70
@@ -104,7 +185,7 @@ export function facade(canvas, file, tower, accent, ppu, near) {
       for (let r = 0; r < Math.min(f.show, Math.floor((f.h - BAR) / LINE)); r++) code(g, file, f.from + r, { x: (PAD + 0.3) * ppu, mid: y + (BAR + (r + 0.5) * LINE) * ppu, cw, cols: 70, gutter: 0.1 * ppu })
     } else {
       const size = Math.min(h * 0.62, 0.42 * ppu)
-      g.fillStyle = LOOK.title; g.font = `700 ${size}px "Familjen Grotesk", system-ui`
+      g.fillStyle = LOOK.title; g.font = `700 ${size}px "${LOOK.face}", system-ui`
       g.fillText(title(f), PAD * ppu, y + h / 2 + 1, w - 2 * PAD * ppu)
     }
   }
@@ -113,7 +194,7 @@ export function facade(canvas, file, tower, accent, ppu, near) {
 // the name of the file, standing on the roof
 export function sign(file, accent, aniso) {
   const c = Object.assign(document.createElement('canvas'), { width: 768, height: 128 }), g = c.getContext('2d')
-  g.font = '700 76px "Familjen Grotesk", system-ui'
+  g.font = `700 76px "${LOOK.face}", system-ui`
   const w = Math.min(752, g.measureText(file.name).width + 56)
   g.fillStyle = LOOK.paper + 'f2'; g.beginPath(); g.roundRect((768 - w) / 2, 8, w, 112, 22); g.fill()
   g.strokeStyle = accent; g.lineWidth = 5; g.stroke()

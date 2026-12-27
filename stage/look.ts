@@ -1,6 +1,7 @@
 // The art direction. ?look=day | model | neon picks one; the rest of the code only reads from here.
 const NIGHT_INK = ['#dbe3f2', '#6f809c', '#b9e48b', '#c99cff', '#ffa977', '#86b4ff', '#62dccb']
 const night = {
+  face: 'Familjen Grotesk', draft: 0, sheet: null,
   accents: ['#2dd4a7', '#a78bfa', '#60a5fa', '#f472b6', '#fbbf24', '#a3e635', '#fb7185', '#38bdf8'],
   paper: '#0c1220', title: '#f2f5fb', dim: '#7f8da8', number: '#4d5b76', ink: NIGHT_INK,
   sky: ['#1a1738', '#05070f', '#331a57'], aurora: 1, stars: 1, sun: 0, fog: '#110f26',
@@ -19,13 +20,17 @@ const looks = {
     wall: '#ffffff', tint: 0.92, muted: '#c9ced8', rough: 0.22, metal: 0, windows: 0,
     hemi: ['#ffffff', '#8fa8c8', 1.3], key: ['#fff2d8', 2.2, [-7, 10, 6]], env: 0.45, shadows: 0.24,
   },
-  // the drawing the city was built from
-  blueprint: { ...night,
-    accents: ['#ffffff', '#bfe4ff', '#ffe08a', '#ffc2d4', '#b8ffd9', '#e3d1ff', '#ffd1a8', '#a8f0ff'],
-    paper: '#0d3a70', title: '#ffffff', dim: '#9cc4ee', number: '#6f9ccc', ink: ['#eaf5ff', '#7fa9d8', '#c8ffd8', '#ffe08a', '#ffc9a0', '#a8dcff', '#c9fff0'],
-    sky: ['#12498a', '#0a2c58', '#1c5ca6'], aurora: 0, stars: 0, fog: '#0f3f7a',
-    ground: ['#0f3f7a', '#4d86c6', '#2b66a8'], slab: ['#0f3f7a', 0.92], mirror: 0, edges: '#d6ecff', toon: 1, floor: 4,
-    wall: '#0d3a70', tint: 0.02, muted: '#1c5190', windows: 0, env: 0, hemi: ['#ffffff', '#ffffff', 2.2], key: ['#ffffff', 0.4, [-6, 10, 6]],
+  // the drawing the city was built from. draft: 1 switches on the whole drawing engine (ink.ts, fill.ts, letters.ts, paper.ts)
+  blueprint: { ...night, draft: 1, face: 'Routed Gothic',
+    accents: Array(8).fill('#f4f8ff'), // folders are told apart by hatching, not colour
+    blue: '#0b2b56', blueDeep: '#071d3d', wall: '#0e3566', roof: '#134178', line: '#f4f8ff', line2: '#a9c9ea', line3: '#6f9ccc',
+    cotton: '#f1e9d6', navy: '#12305a', red: '#ff6a4a', redInk: '#c22d16', gold: '#ffc93c', mint: '#7fe0a8', desk: '#1b2228',
+    // what each kind of floor is washed with
+    wash: { function: '#113d74', class: '#17498a', test: '#10406a', heading: '#113d74', value: '#0c2d5a', imports: '#09244a' },
+    paper: '#0e3566', title: '#f4f8ff', dim: '#a9c9ea', number: '#6f9ccc', ink: ['#eaf5ff', '#86aedb', '#b9ecca', '#ffffff', '#ffd9a8', '#a8dcff', '#b4f3ea'],
+    // the opened floor: cream paper, dark ink
+    sheet: { paper: '#f1e9d6', title: '#12305a', dim: '#5b6472', number: '#8b8570', fresh: '255, 201, 60', freshNumber: '#12305a', ink: ['#12305a', '#6f6a5c', '#1f6b3a', '#7a2a86', '#a8400f', '#1550a8', '#0a6a66'] },
+    fog: '#1b2228', aurora: 0, stars: 0, mirror: 0, windows: 0, env: 0.8, hemi: ['#ffffff', '#ffffff', 0.6], key: ['#ffffff', 1.6, [-6, 10, 6]],
   },
   // a comic: flat colour, black line, halftone underfoot
   comic: { ...night,

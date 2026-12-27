@@ -16,7 +16,16 @@ import { Traffic, Workers, ground, sky } from './life.ts'
 import { WIDE } from './screens.ts'
 import { title } from './blocks.ts'
 import { sounds } from './sound.ts'
-import { Typing, World } from './world.ts'
+import { Drawing, Typing, World } from './world.ts'
+import { Ink } from './ink.ts'
+import { Fill } from './fill.ts'
+import { Letters } from './letters.ts'
+import { Paper } from './paper.ts'
+import * as facts from './facts.ts'
+import { Dividers } from './dividers.ts'
+import { Works } from './works.ts'
+import { Entourage } from './entourage.ts'
+import { Idle } from './idle.ts'
 
 const view = document.getElementById('view')
 const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true, powerPreference: 'high-performance' })
@@ -24,7 +33,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6))
 renderer.toneMapping = THREE.ACESFilmicToneMapping
 const scene = new THREE.Scene()
 scene.background = new THREE.Color(LOOK.fog)
-scene.fog = new THREE.Fog(LOOK.fog, 60, 190)
+scene.fog = LOOK.draft ? null : new THREE.Fog(LOOK.fog, 60, 190) // the sheet has edges, and beyond them is the desk
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture
 scene.environmentIntensity = LOOK.env
 renderer.toneMappingExposure = LOOK.exposure
@@ -44,12 +53,15 @@ if (LOOK.bloom) {
   glow.addPass(new RenderPass(scene, eye)); glow.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), LOOK.bloom, 0.55, 0.62)); glow.addPass(new OutputPass())
 }
 
-const above_ = sky(scene), floor_ = ground(scene), traffic = new Traffic(scene), workers = new Workers(scene)
+const old = LOOK.draft ? null : { sky: sky(scene), ground: ground(scene), traffic: new Traffic(scene), workers: new Workers(scene) }
 let clock = 0
 
-await Promise.all(['600 24px "JetBrains Mono"', '400 24px "Familjen Grotesk"', '700 24px "Familjen Grotesk"'].map((f) => document.fonts.load(f)))
+await Promise.all(['600 24px "JetBrains Mono"', '400 24px "Familjen Grotesk"', '700 24px "Familjen Grotesk"', ...(LOOK.draft ? [`400 24px "${LOOK.face}"`] : [])].map((f) => document.fonts.load(f)))
 const robot = await loadBot()
-const fx = new Fx(scene), links = new Links(scene), sound = sounds()
+// the drawing: three batches that hold every line, wash and letter, and the sheet they are on
+const ink = LOOK.draft ? new Ink(scene) : null, fill = ink && new Fill(scene, ink), letters = ink && new Letters(scene, ink), paper = ink && new Paper(scene, ink, letters)
+if (LOOK.draft) document.body.classList.add('draft')
+const fx = new Fx(scene), links = new Links(scene, ink, letters), sound = sounds()
 document.getElementById('sound').addEventListener('click', (e) => e.currentTarget.setAttribute('aria-pressed', sound.toggle()))
 const above = (v, y = 1) => v.clone().setY(v.y + y)
 const short = (p) => p.slice(p.lastIndexOf('/') + 1)
@@ -61,6 +73,13 @@ const agents = new Map() // id -> { id, kind, state, path, bot, name, line }
 const ui = hud({ pick: (id) => cam.follow(id), mode: (m) => cam.set(m), goto: (f) => cam.focus(f), at: (x, z) => cam.walkTo(x, z) })
 const cam = new Camera(eye, view, () => world, agents, ui)
 cam.fog = scene.fog
+// what works, walks and idles on the drawing. They hear of everything that happens through on[name](data).
+const ctx = { scene, eye, renderer, ink, fill, letters, paper, links, agents, cam, ui, fx, sound, facts, world: () => world, busy: () => [...agents.values()].some((a) => !a.gone && a.state !== 'done') }
+const crew = LOOK.draft ? [new Works(ctx), new Entourage(ctx), new Idle(ctx)] : []
+const tell = (name, data) => { if (LOOK.draft) for (const c of [...crew, ui]) c.on?.[name]?.(data) }
+const Body = LOOK.draft ? Dividers : Bot
+const show = LOOK.draft ? null : fx // the beams, rings and shards of the other looks
+const edits = new Map() // path -> { n, plus, minus } since the page opened
 
 const NAMES = { main: 'Claude' }
 const nameOf = (kind) => {
@@ -74,12 +93,12 @@ function agent(m) {
     const colour = COLOURS[agents.size % COLOURS.length]
     const boss = m.id.includes('/') ? agents.get(m.id.split('/')[0]) : null
     const start = boss ? boss.bot.root.position.clone() : new THREE.Vector3((agents.size % 4) * 1.6 - 2.4, 0.35, world.bounds.max.z + 2)
-    a = { id: m.id, kind: m.kind, name: nameOf(m.kind), colour, bot: new Bot(robot, scene, colour, start, boss?.bot ?? null) }
-    a.bot.sweep = (at, c) => fx.ring(at, c, 5.5, 1.3)
+    a = { id: m.id, kind: m.kind, name: nameOf(m.kind), colour, bot: new Body(robot, scene, colour, start, boss?.bot ?? null) }
+    a.bot.sweep = (at, c) => show?.ring(at, c, 5.5, 1.3)
     a.bot.slot = [...agents.keys()].filter((k) => k.includes('/')).length
     agents.set(m.id, a)
     if (boss) { // the split
-      fx.burst(above(start, 0.6), colour, 110, 5); fx.ring(start, colour, 4.5, 1.2); sound.split()
+      fx.burst(above(start, 0.6), colour, 110, 5); show?.ring(start, colour, 4.5, 1.2); sound.split(); tell('split', { agent: a, boss })
       if (cam.mode === 'overview' && !cam.touched) cam.set('follow')
       cam.shot([above(start, 0.8)], 1.6, { pitch: 0.16, least: 6.5, yaw: 0.05 })
       ui.say(`${boss.gone ? 'Claude' : agents.get(m.id.split('/')[0]).name} sent out ${a.name}`, colour)
@@ -93,13 +112,19 @@ function agent(m) {
     const files = a.id.includes('/') ? [] : [...changed.keys()].map((p) => world.files.get(p)).filter(Boolean)
     if (files.length) {
       const lines = [...changed.values()].reduce((s, n) => s + n, 0)
-      for (const f of files) { fx.beam(f.pos.x, f.pos.z, a.colour, 4.5, 2.2); fx.ring(f.pos, a.colour, 5, 1.6) }
-      ui.mark(files.map((f) => ({ at: f.pos.clone().setY(world.top(f) + 1.3), text: `${short(f.path)}  +${changed.get(f.path)}` })), a.colour, 5)
+      for (const f of files) { show?.beam(f.pos.x, f.pos.z, a.colour, 4.5, 2.2); show?.ring(f.pos, a.colour, 5, 1.6) }
+      if (show) ui.mark(files.map((f) => ({ at: f.pos.clone().setY(world.top(f) + 1.3), text: `${short(f.path)}  +${changed.get(f.path)}` })), a.colour, 5)
       cam.shot(files.map((f) => f.pos.clone().setY(1.5)), 5, { pitch: 0.7, least: 22 })
       ui.say(`Done: ${files.length} file${files.length > 1 ? 's' : ''} changed, ${lines} new line${lines === 1 ? '' : 's'}`, a.colour)
     }
   }
+  const before = a.state
   a.state = a.bot.state = m.state; a.path = path
+  if (before !== m.state) {
+    if (m.state === 'done') tell('done', { agent: a, files: a.id.includes('/') ? [] : [...edits].map(([p, e]) => ({ f: world.files.get(p), plus: e.plus, minus: e.minus })).filter((q) => q.f) })
+    if (m.state === 'run') tell('command', { agent: a })
+  }
+  tell('agent', { agent: a })
   if (path && world.files.has(path)) { a.bot.file = world.files.get(path); a.since = world.now }
   if (m.state === 'write' || (m.state === 'read' && a.bot.file)) cam.busy(a.id)
 }
@@ -108,11 +133,11 @@ function edit(m) {
   if (!world) return
   const fresh = !world.files.has(m.path) || world.files.get(m.path).soon
   const f = world.add(m.path, [])
-  f.soon = false
+  f.soon = false; f.touchedAt = world.now
   if (!world.laid) world.layout()
   if (fresh && !m.bulk) {
     const colour = agents.get(m.by)?.colour ?? f.accent
-    fx.beam(f.pos.x, f.pos.z, colour, 2.2, 2.3); fx.assemble(f.pos.clone().setY(1.3), WIDE - 0.6, 2.2, colour); fx.ring(f.pos, colour, 6, 1.4); sound.create()
+    show?.beam(f.pos.x, f.pos.z, colour, 2.2, 2.3); show?.assemble(f.pos.clone().setY(1.3), WIDE - 0.6, 2.2, colour); show?.ring(f.pos, colour, 6, 1.4); sound.create()
     cam.shot([f.pos.clone().setY(1.2)], 1.9, { pitch: 0.55, least: 12, yaw: 0.12, of: f })
     ui.say(`New file: ${f.path}`, colour)
   }
@@ -129,10 +154,10 @@ function edit(m) {
   const lost = []
   if (!fresh && !m.bulk) { const was = f.lines.slice(); for (const h of m.hunks) lost.push(...was.splice(h.at, h.del, ...h.add)) }
   let fell = null
-  if (lost.length) { const first = m.hunks.find((h) => h.del), from = world.at(f, Math.min(first.at, f.lines.length - 1)).add(new THREE.Vector3(0, 0, 0.4)); fell = from.setY(Math.max(1.2, from.y)); setTimeout(() => fx.shards(lost, fell), 800) }
+  if (lost.length) { const first = m.hunks.find((h) => h.del), from = world.at(f, Math.min(first.at, f.lines.length - 1)).add(new THREE.Vector3(0, 0, 0.4)); fell = from.setY(Math.max(1.2, from.y)); if (show) setTimeout(() => fx.shards(lost, fell), 800) }
   // taking code out types nothing, so look on purpose
   const cutting = lost.length > 2 && lost.length > m.hunks.reduce((s, h) => s + h.add.length, 0)
-  f.lines = lines; f.states = null; world.build(f); f.grow = fresh ? 0.01 : 1
+  f.lines = lines; f.states = null; world.build(f); f.grow = fresh && !LOOK.draft ? 0.01 : 1
   f.touched = new Set(f.tower.floors.filter((q) => added.some((i) => i >= q.from && i < q.to) && q.kind !== 'imports').map((q) => q.name)); f.marks.clear(); f.gone = gone === null ? null : { line: gone }
   for (const i of added) f.marks.set(i, world.now)
   if (gone !== null) f.marks.set(Math.max(0, gone - 1), world.now)
@@ -147,6 +172,10 @@ function edit(m) {
   const who = m.by && agents.get(m.by)
   lastWriter = who || null
   f.by = who || null
+  const e = edits.get(f.path) ?? { n: 0, plus: 0, minus: 0 }
+  e.n++; for (const h of m.hunks) { e.plus += h.add.length; e.minus += h.del }
+  if (!m.bulk || edits.has(f.path)) edits.set(f.path, e)
+  tell('edit', { f, agent: who || null, added, lost, fresh, bulk: !!m.bulk, n: e.n })
   if (who) { who.path = m.path; who.bot.file = f; who.state = who.bot.state = 'write'; cam.busy(who.id) }
   else if (!m.bulk) cam.changed(f)
   ui.tree()
@@ -168,6 +197,7 @@ function cover(f) {
   if (changedSet) { for (const q of f.tower.floors) q.tested = covered.has(q.name); world.mould(f) }
 }
 
+const anyTest = (name) => [...world.files.values()].some((f) => TEST.test(f.path) && f.lines.some((l) => new RegExp('(?<![\\w$])' + name.replaceAll('$', '\\$') + '(?![\\w$])').test(l)))
 // an edit has landed: show who uses the thing that changed, floor to floor
 function uses(f) {
   links.update(world)
@@ -186,53 +216,57 @@ function uses(f) {
 }
 function landed(f) {
   const colour = f.by?.colour ?? lastWriter?.colour ?? f.accent
-  fx.ring(f.pos, colour, 4, 1)
+  show?.ring(f.pos, colour, 4, 1)
   cover(f)
   const { found, by } = uses(f), reached = found.slice(0, 24)
   const edited = f.tower.floors.filter((q) => f.touched?.has(q.name) && q.kind === 'function')
-  const bare = TEST.test(f.path) ? null : edited.find((q) => !f.covered.has(q.name))
+  const bare = TEST.test(f.path) ? null : edited.find((q) => !f.covered.has(q.name) && !(LOOK.draft && anyTest(q.name)))
   if (bare) ui.say(`No test mentions ${bare.name}()`, '#ffb020')
+  tell('landed', { f, agent: f.by, reached: by.length ? found.map(({ u, q, name }) => ({ u, q, name })) : [], users: links.users.get(f.path)?.size ?? 0, total: by.length ? found.length : 0, by, bare: bare ?? null })
   if (!reached.length) return
   sound.pulse()
   const mine = f.tower.floors.find((q) => f.touched?.has(q.name)) ?? f.tower.floors[0]
   const spot = (file, q) => new THREE.Vector3(file.pos.x, q.y + q.h / 2, file.pos.z + 0.2)
-  for (const { u, q } of reached) {
+  if (show) for (const { u, q } of reached) {
     fx.arc(spot(f, mine), spot(u, q), colour, 1.1, 3.4)
     setTimeout(() => { fx.ring(u.pos, colour, 3.2, 1.1); fx.beam(u.pos.x, u.pos.z, colour, 1.3, 1.7) }, 1100)
   }
-  ui.mark(reached.map(({ u, q }) => ({ at: spot(u, q).setY(q.y + q.h + 0.25), text: `${short(u.path)}  ${title(q)}` })), colour, 4.4)
+  if (show) ui.mark(reached.map(({ u, q }) => ({ at: spot(u, q).setY(q.y + q.h + 0.25), text: `${short(u.path)}  ${title(q)}` })), colour, 4.4)
   if (![...world.files.values()].some((q) => q.typing)) cam.shot([f.pos, ...reached.map((r) => r.u.pos)].map((p) => p.clone().setY(2)), 4.2, { pitch: 0.55, least: 16 })
   const where = `${reached.length} place${reached.length > 1 ? 's' : ''}`
-  const tail = bare ? ', and no test mentions it' : edited.length ? ', and it has a test' : ''
-  ui.say(by.length ? `${by.slice(0, 2).map((n) => n + '()').join(', ')} is used in ${where}${tail}` : `${short(f.path)} is imported by ${where}`, bare ? '#ffb020' : colour)
+  const tail = bare ? ', and no test mentions it' : edited.length ? (LOOK.draft ? ', and a test file names it' : ', and it has a test') : ''
+  ui.say(by.length ? `${by.slice(0, 2).map((n) => n + '()').join(', ')} is ${LOOK.draft ? 'named' : 'used'} in ${where}${tail}` : `${short(f.path)} is imported by ${where}`, bare ? '#ffb020' : colour)
 }
 
 function town(m) {
-  if (world) { scene.remove(world.group); for (const a of agents.values()) a.bot.dispose(); agents.clear(); fx.clear() }
-  workers.seen = null; workers.list = []; workers.bodies.count = workers.eyes.count = 0
-  world = new World(scene, renderer, m.name)
+  if (world) { world.clear?.(); scene.remove(world.group); for (const a of agents.values()) a.bot.dispose(); agents.clear(); fx.clear() }
+  if (old) { old.workers.seen = null; old.workers.list = []; old.workers.bodies.count = old.workers.eyes.count = 0 }
+  world = LOOK.draft ? new Drawing(scene, renderer, m.name, { ink, fill, letters, paper, links, tell }) : new World(scene, renderer, m.name)
   world.typed = landed; world.typingNow = () => sound.key()
-  for (const f of m.files) world.add(f.path, f.lines)
+  for (const f of m.files) world.add(f.path, f.lines).born = f.born
+  world.history?.()
   world.layout()
   for (const f of world.files.values()) f.rise = 0.15 + (f.pos.x - world.bounds.min.x) / (world.bounds.max.x - world.bounds.min.x) * 1.4 + Math.random() * 0.25
-  changed.clear()
+  changed.clear(); edits.clear()
   ui.title(m.name)
   cam.set('overview', true)
-  setTimeout(() => { for (const f of world.files.values()) if (f.built) cover(f) }, 2600)
+  setTimeout(() => { for (const f of world.files.values()) if (f.built) cover(f); paper?.title(world) }, 2600)
   for (const a of m.agents) agent(a)
   if (m.agents.length) cam.set('follow')
   document.body.classList.add('ready')
+  tell('town', { world })
 }
 
 function apply(m) {
   if (m.type === 'town') town(m)
   else if (m.type === 'edit') edit(m)
   else if (m.type === 'agent') agent(m)
-  else if (m.type === 'gone') { const g = world?.files.get(m.path); if (g?.built) { fx.collapse(g.tower.floors, g.node.position); g.node.visible = false; ui.say(`Deleted: ${g.path}`, '#fb7185') }; world?.remove(m.path); for (const a of agents.values()) if (a.path === m.path) a.bot.file = a.path = null }
+  else if (m.type === 'gone') { const g = world?.files.get(m.path); if (g?.built) { tell('gone', { f: g, by: agents.get(m.by) ?? null }); show?.collapse(g.tower.floors, g.node.position); g.node.visible = false; edits.delete(g.path); ui.say(`Deleted: ${g.path}`, '#fb7185') }; world?.remove(m.path); for (const a of agents.values()) if (a.path === m.path) a.bot.file = a.path = null }
   else if (m.type === 'leave') {
     const a = agents.get(m.id)
     if (!a) return
     a.bot.leaving = 0.001; a.gone = true
+    tell('leave', { agent: a, boss: (a.bot.parent && agents.get(m.id.split('/')[0])) || null })
     const boss = a.bot.parent && agents.get(m.id.split('/')[0])
     if (boss && !boss.gone) fx.orb(above(a.bot.root.position, 0.6), () => above(boss.bot.root.position, 0.8), a.colour, 1.2, () => { fx.burst(above(boss.bot.root.position, 0.8), a.colour, 60, 2.5); sound.home(); ui.say(`${a.name} reported back`, a.colour) })
   }
@@ -245,6 +279,20 @@ function resize() {
 }
 addEventListener('resize', resize); resize()
 
+const facing = new THREE.Vector3()
+let placed = null
+function draw(dt) {
+  if (placed !== world.shelves) { placed = world.shelves; tell('layout', { world }); if (cam.mode === 'overview' && !cam.touched) cam.overview() }
+  for (const c of crew) c.update(dt, clock)
+  // one building at a time carries its dimensions: the one pointed at, read, worked on, or stood next to
+  let near = cam.over ?? (cam.mode === 'read' ? cam.file : cam.mode === 'follow' ? agents.get(cam.who)?.bot.file : null)
+  if (!near && cam.mode === 'walk') { let best = 9; for (const f of world.files.values()) { const d = Math.hypot(f.node.position.x - cam.at.x, f.node.position.z - cam.at.z); if (d < best) { best = d; near = f } } }
+  world.hover = cam.over ?? null
+  world.measure(near?.tower && !near.soon && !(near.fresh && near.typing) && world.files.has(near.path) && world.now > 5 ? near : null)
+  ink.update(dt, eye, { width: innerWidth, height: innerHeight, ratio: renderer.getPixelRatio() })
+  fill.update(); letters.update(dt, Math.asin(Math.max(-1, Math.min(1, -eye.getWorldDirection(facing).y))), ink)
+}
+
 function frame(dt) {
   if (!world) return
   cam.update(dt)
@@ -252,9 +300,10 @@ function frame(dt) {
   links.update(world)
   fx.update(dt)
   clock += dt
-  above_.update(clock, eye); floor_.update(clock, agents); traffic.update(dt, links); workers.update(dt)
+  if (old) { old.sky.update(clock, eye); old.ground.update(clock, agents); old.traffic.update(dt, links); old.workers.update(dt) }
+  else draw(dt)
   // the workers start once the buildings are up, and again when the folders change
-  if (world.now > 2.6 && workers.seen !== world.districts.size + ':' + world.files.size) { workers.seen = world.districts.size + ':' + world.files.size; workers.staff(world) }
+  if (old && world.now > 2.6 && old.workers.seen !== world.districts.size + ':' + world.files.size) { old.workers.seen = world.districts.size + ':' + world.files.size; old.workers.staff(world) }
   for (const [id, a] of agents) {
     // an empty panel for a file that was never written goes away when its agent moves on
     a.bot.update(dt, world, eye)
@@ -267,7 +316,7 @@ function frame(dt) {
 
 function warmUp() {
   const far = new THREE.Vector3(0, -60, 0), before = new Set(scene.children)
-  new Bot(robot, scene, COLOURS[0], far, { root: { position: far } })
+  new Body(robot, scene, COLOURS[0], far, { root: { position: far } })
   fx.burst(far, '#fff', 4); fx.ring(far, '#fff'); fx.beam(0, 0, '#fff', 0.01); fx.arc(far, far.clone().setY(-50), '#fff', 0.01, 0.01); fx.assemble(far, 1, 1, '#fff'); fx.orb(far, () => far, '#fff', 0.01)
   renderer.compile(scene, eye)
   fx.live.length = 0; document.getElementById('tags').querySelectorAll('.tag').forEach((n) => n.remove())
@@ -279,4 +328,4 @@ live({ message: apply, lost: () => ui.lost(true), found: () => ui.lost(false) })
 let last = performance.now()
 const manual = new URLSearchParams(location.search).has('manual')
 if (!manual) renderer.setAnimationLoop((t) => { frame(Math.min(0.05, Math.max(0, (t - last) / 1000))); last = t })
-window.town = { frame, apply, cam, agents, scene, eye, renderer, get world() { return world } }
+window.town = { frame, apply, cam, agents, scene, eye, renderer, ctx, crew, get world() { return world } }

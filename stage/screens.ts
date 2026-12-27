@@ -10,7 +10,8 @@ export const heightOf = (lines) => HEAD + FOOT + Math.max(4, Math.min(WIN, lines
 
 //          text       comment    string     keyword    number     call       type
 export const INK = LOOK.ink
-const GUTTER = 0.3 * PPU
+const PAGE = LOOK.sheet ?? LOOK // what an opened floor is made of
+const GUTTER = 0.3 * PPU, EDGE = LOOK.draft ? 5 : 0 // the ruled border is left alone
 
 export function states(file) { // whether each line starts inside a block comment
   if (file.states) return file.states
@@ -31,16 +32,16 @@ export function fontFor(g, cw) {
 }
 
 // one line of code, its number in the gutter to the left. Returns how many characters were drawn.
-export function code(g, file, i, { x, mid, cw, cols, gutter, shown = 1e9, number = LOOK.number }) {
+export function code(g, file, i, { x, mid, cw, cols, gutter, shown = 1e9, number = LOOK.number, ink = INK, rest = LOOK.number }) {
   if (i >= file.lines.length) return 0
   g.textAlign = 'right'; g.fillStyle = number; g.fillText(String(i + 1), x - gutter, mid)
   g.textAlign = 'left'
   const full = tidy(file.lines[i]), n = Math.min(full.length, shown, cols)
   for (const [a, b, c] of runs(file, i, full.slice(0, cols))) {
     if (a >= n) break
-    g.fillStyle = INK[c]; g.fillText(full.slice(a, Math.min(b, n)), x + a * cw, mid)
+    g.fillStyle = ink[c]; g.fillText(full.slice(a, Math.min(b, n)), x + a * cw, mid)
   }
-  if (full.length > cols && shown >= cols) { g.fillStyle = LOOK.number; g.fillText('…', x + cols * cw, mid) }
+  if (full.length > cols && shown >= cols) { g.fillStyle = rest; g.fillText('…', x + cols * cw, mid) }
   return n
 }
 
@@ -50,13 +51,14 @@ export function sharp(canvas, file, accent, view, rows = null) {
   const g = canvas.getContext('2d'), w = canvas.width, lh = LINE * PPU
   g.letterSpacing = '0.01px' // any spacing at all turns ligatures off, so => stays =>
   if (!rows) {
-    g.fillStyle = LOOK.paper; g.fillRect(0, 0, w, canvas.height)
+    g.fillStyle = PAGE.paper; g.fillRect(0, 0, w, canvas.height)
     g.fillStyle = accent; g.fillRect(0, 0, w, 0.03 * PPU)
-    g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = LOOK.title; g.font = '700 52px "Familjen Grotesk", system-ui'
+    g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = PAGE.title; g.font = `700 52px "${LOOK.face}", system-ui`
     g.fillText(view.title, 0.11 * PPU, 0.18 * PPU, w * 0.62)
-    g.textAlign = 'right'; g.fillStyle = LOOK.dim; g.font = '400 36px "Familjen Grotesk", system-ui'
+    g.textAlign = 'right'; g.fillStyle = PAGE.dim; g.font = `400 36px "${LOOK.face}", system-ui`
     g.fillText(view.note, w - 0.11 * PPU, 0.18 * PPU)
-    g.fillStyle = LOOK.title + '14'; g.fillRect(0, HEAD * PPU - 2, w, 2)
+    g.fillStyle = PAGE.title + '14'; g.fillRect(0, HEAD * PPU - 2, w, 2)
+    if (LOOK.draft) { g.fillStyle = PAGE.title; g.fillRect(0, HEAD * PPU - 6, w, 3); g.lineWidth = 5; g.strokeStyle = PAGE.title; g.strokeRect(2.5, 2.5, w - 5, canvas.height - 5) } // ruled, as a sheet is
   }
   const cw = (w - GUTTER - 0.1 * PPU) / COLS
   const font = fontFor(g, cw)
@@ -65,14 +67,14 @@ export function sharp(canvas, file, accent, view, rows = null) {
     const i = view.top + r
     if (i >= file.lines.length || r >= view.rows) break
     const y = HEAD * PPU + r * lh, mid = y + lh / 2 + 1, fresh = view.mark(i)
-    if (rows) { g.fillStyle = LOOK.paper; g.fillRect(0, y, w, lh) }
+    if (rows) { g.fillStyle = PAGE.paper; g.fillRect(EDGE, y, w - EDGE * 2, lh) }
     if (fresh > 0) {
-      g.fillStyle = `rgba(52, 211, 153, ${0.2 * fresh})`; g.fillRect(0, y, w, lh)
-      g.fillStyle = `rgba(52, 211, 153, ${fresh})`; g.fillRect(0, y, 6, lh)
+      g.fillStyle = `rgba(${PAGE.fresh ?? '52, 211, 153'}, ${(PAGE.fresh ? 0.34 : 0.2) * fresh})`; g.fillRect(EDGE, y, w - EDGE * 2, lh)
+      if (PAGE.fresh) { g.globalAlpha = fresh; g.fillStyle = accent; g.fillRect(EDGE, y, 12, lh); g.globalAlpha = 1 } else { g.fillStyle = `rgba(52, 211, 153, ${fresh})`; g.fillRect(0, y, 6, lh) }
     }
-    if (view.gone === i) { g.fillStyle = '#fb7185'; g.fillRect(0, y - 2, w, 3) }
+    if (view.gone === i) { g.fillStyle = LOOK.redInk ?? '#fb7185'; g.fillRect(0, y - 2, w, 3) }
     g.font = font
-    const n = code(g, file, i, { x: GUTTER, mid, cw, cols: COLS, gutter: 0.08 * PPU, shown: view.shown(i), number: fresh > 0 ? '#2fbf80' : LOOK.number })
+    const n = code(g, file, i, { x: GUTTER, mid, cw, cols: COLS, gutter: 0.08 * PPU, shown: view.shown(i), number: fresh > 0 ? PAGE.freshNumber ?? '#2fbf80' : PAGE.number, ink: PAGE.ink, rest: PAGE.number })
     if (view.cursor === i) { g.fillStyle = accent; g.fillRect(GUTTER + n * cw + 2, y + 3, cw * 0.75, lh - 6) }
   }
 }

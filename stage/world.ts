@@ -3,7 +3,9 @@ import * as THREE from 'three'
 import { LOOK } from './look.ts'
 import { blocks, title } from './blocks.ts'
 import { COLS, HEAD, LINE, PPU, WIDE, WIN, heightOf, sharp } from './screens.ts'
-import { BAR, facade, plan, shell, sign } from './tower.ts'
+import { BAR, draft, facade, fronts, plan, shell, sign, twoLines } from './tower.ts'
+import { STYLE, dim, run, seg } from './ink.ts'
+import { facts } from './facts.ts'
 
 export const ACCENTS = LOOK.accents
 const GAP = 1.5, STREET = 7, PAD = 1.8, SHARP = 14, FRESH = 14, FAR = 96, NEAR = 200, OUT = 1.9
@@ -101,24 +103,39 @@ export class World {
       const across = Math.ceil(Math.sqrt(files.length * 0.8)), rows = Math.ceil(files.length / across)
       return { folder, files, across, w: across * (WIDE + GAP) - GAP + PAD * 2, d: (rows - 1) * STREET + PAD * 2 + 2.4 }
     })
-    const width = Math.max(Math.sqrt(list.reduce((s, q) => s + (q.w + 3) * (q.d + 3), 0)) * 1.7, ...list.map((q) => q.w))
-    let x = 0, z = 0, deep = 0
-    const shelves = [[]]
-    for (const q of list) {
-      if (x && x + q.w > width) { x = 0; z += deep + 3; deep = 0; shelves.push([]) }
-      q.x = x; q.z = z; x += q.w + 3; deep = Math.max(deep, q.d); shelves.at(-1).push(q)
+    const lane = LOOK.draft ? 6.6 : 3 // room between rows of folders: in the drawing it holds their names and the trunk roads
+    let width = Math.max(Math.sqrt(list.reduce((s, q) => s + (q.w + 3) * (q.d + lane), 0)) * (LOOK.draft ? 1.75 : 1.7), ...list.map((q) => q.w))
+    let x = 0, z = 0, deep = 0, shelves = [[]]
+    const shelve = (width) => {
+      x = z = deep = 0; shelves = [[]]
+      for (const q of list) {
+        if (x && x + q.w > width) { x = 0; z += deep + lane; deep = 0; shelves.push([]) }
+        q.x = x; q.z = z; x += q.w + 3; deep = Math.max(deep, q.d); shelves.at(-1).push(q)
+      }
+    }
+    shelve(width)
+    if (LOOK.draft) { // the shape of sheet that shows the city largest on a wide screen
+      let best = null
+      for (let w = Math.max(8, ...list.map((q) => q.w)); w < width * 1.6; w += 4) { shelve(w); const across = Math.max(...shelves.map((s) => s.at(-1).x + s.at(-1).w)), need = Math.max((across + 20) / 1.62, (z + deep + 20) * 0.9 + 14); if (!best || need < best.need - 0.01) best = { need, w: across } }
+      if (best) { width = best.w; shelve(width) }
     }
     const total = z + deep
-    for (const s of shelves) {
+    if (!list.length) { shelves = []; width = 30 } // an empty repo is an empty sheet
+    this.shelves = shelves.map((s) => ({ street: s[0].z + Math.max(...s.map((q) => q.d)) - total / 2 + 5.3, gaps: [] }))
+    shelves.forEach((s, k) => {
       const used = s.at(-1).x + s.at(-1).w
       for (const q of s) {
-        q.x -= used / 2; q.z -= total / 2
+        q.x -= used / 2; q.z -= total / 2; if (LOOK.draft) q.z += this.shelves[k].street - 5.3 - q.z - q.d // their fronts in one line, along the street
+        q.shelf = k; q.gate = q.x + q.w - 1.9
+        if (!this.shelves[k].gaps.length) this.shelves[k].gaps.push(q.x - 1.5)
+        this.shelves[k].gaps.push(q.x + q.w + 1.5)
         q.files.forEach((f, i) => {
           const to = new THREE.Vector3(q.x + PAD + WIDE / 2 + (i % q.across) * (WIDE + GAP), 0, q.z + PAD + Math.floor(i / q.across) * STREET)
           if (!f.pos) { f.pos = to.clone(); f.node.position.copy(to) } else f.pos.copy(to)
+          f.cell = { d: q, row: Math.floor(i / q.across), last: Math.floor(i / q.across) === Math.ceil(q.files.length / q.across) - 1 }
         })
       }
-    }
+    })
     this.bounds.set(new THREE.Vector3(-width / 2, 0, -total / 2), new THREE.Vector3(width / 2, 6, total / 2))
     for (const d of this.districts.values()) { this.group.remove(d.node); d.node.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose() }) }
     this.districts.clear()
@@ -186,7 +203,7 @@ export class World {
   typeInto(f) {
     const { rows } = this.size(f), now = Math.max(0, Math.min(rows - 1, f.typing.line - f.top)), from = Math.max(0, Math.min(now, f.at_ ?? now))
     f.at_ = now
-    sharp(f.sheet, f, f.accent, this.view(f), [from, now])
+    sharp(f.sheet, f, this.pen(f), this.view(f), [from, now])
     const lh = LINE * PPU, y = Math.floor(HEAD * PPU + from * lh), tall = Math.min(f.sheet.height - y, Math.ceil((now - from + 1) * lh) + 1)
     if (tall <= 0) return
     const strip = canvas(f.sheet.width, tall)
@@ -195,6 +212,7 @@ export class World {
     this.renderer.copyTextureToTexture(t, f.screen.material.map, null, new THREE.Vector2(0, f.sheet.height - y - tall))
     t.dispose()
   }
+  pen(f) { return f.accent } // the colour of the caret
   // the buildings that matter get their code painted on; the rest just their names
   assign(camera) {
     const near = []
@@ -280,6 +298,263 @@ export class World {
     if (this.sinking) this.sinking = this.sinking.filter((f) => f.leaving > 0)
   }
 }
+
+// The same city as a drawing: no mesh for a building, only its rows in the three batches (ink, fill, letters) and a slot that places it.
+const ROLL = 0.09, CLOSE = 44 // from further away than this no fine line can be seen, so none is kept
+const plane = LOOK.draft && new THREE.PlaneGeometry(1, 1, 1, 40), tube = LOOK.draft && new THREE.CylinderGeometry(ROLL * 1.15, ROLL * 1.15, 1, 20, 1).rotateZ(Math.PI / 2)
+if (tube) { const n = tube.attributes.normal, c = new Float32Array(n.count * 3); for (let i = 0; i < n.count; i++) { const k = Math.abs(n.getX(i)) > 0.5 ? 0.62 : 0.72 + 0.28 * Math.max(0, n.getY(i) * 0.7 + n.getZ(i) * 0.7); c.set([k, k * 0.985, k * 0.94], i * 3) } tube.setAttribute('color', new THREE.BufferAttribute(c, 3)) }
+const ease = (u) => 1 - (1 - Math.max(0, Math.min(1, u))) ** 3
+export class Drawing extends World {
+  constructor(scene, renderer, name, kit) {
+    super(scene, renderer, name)
+    Object.assign(this, kit); this.links.slot = this.paper.front; this.note = this.ink.slot(); this.noted = null; this.noteAt = 0; this.sheet = null; this.passed = 0; this.hover = null
+  }
+  add(path, lines, soon = false) {
+    const had = this.files.get(path)
+    if (had) return had
+    const folder = folderOf(path), f = { path, lines, soon, folder, accent: this.accent(folder), name: path.slice(path.lastIndexOf('/') + 1), top: 0, typing: null, marks: new Map(), gone: null, pos: null, dirty: true, node: new THREE.Group(), open: new THREE.Group(), built: false, shown: null, out: 0, grow: 1, roll: 0, plot: 0, draw: null, dated: this.dated, fresh: this.now > 0, slot: this.ink.slot() }
+    f.node.add(f.open); f.open.visible = false; this.group.add(f.node); this.files.set(path, f); this.laid = false
+    return f
+  }
+  pen(f) { return f.by?.colour ? INKED(f.by.colour) : LOOK.navy } // the agent's colour, dark enough for paper
+  // the unrolling sheet, made when a floor of this file is first opened
+  unpack(f) {
+    if (f.screen) return
+    f.rolled = { roll: { value: 0 }, tall: { value: 1 } }
+    const paper = flat(null, { side: THREE.DoubleSide })
+    paper.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, f.rolled)
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float roll, tall;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        { float s = 1. - uv.y; if (s > roll) { float a = min((s - roll) * tall / ${ROLL}, 5.5); transformed.y = .5 - roll - sin(a) * ${ROLL} / tall; transformed.z = ${ROLL} * (1. - cos(a)); } }`)
+    }
+    f.screen = new THREE.Mesh(plane, paper); f.screen.userData.file = f
+    f.back = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: '#cfc5ac', toneMapped: false }))
+    f.tube = new THREE.Mesh(tube, new THREE.MeshBasicMaterial({ color: LOOK.cotton, vertexColors: true, toneMapped: false }))
+    f.shade = new THREE.Mesh(front, new THREE.MeshBasicMaterial({ color: '#04122a', transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false })); f.shade.renderOrder = 5
+    f.open.add(f.shade, f.back, f.screen, f.tube)
+  }
+  build(f) {
+    f.kept = f.shown !== null && f.roll >= 1 // an edit to a floor that is already open does not roll it up first
+    super.build(f)
+    f.rolling = false
+  }
+  mould(f) {
+    if (!f.tower) return
+    f.dated = this.dated
+    const near = !!f.page?.map && !(f.fresh && f.typing), d = draft(f, { near }), away = f.slot ? null : f.node.position // out of slots: drawn straight on to the sheet
+    if (away) { const k = (p) => [p[0] + away.x, p[1], p[2] + away.z]; for (const s of d.segs) { s.a = k(s.a); s.b = k(s.b) } for (const b of d.boxes) { b.x += away.x; b.z += away.z } for (const n of d.names) n.at = k(n.at) }
+    this.ink.set(f, f.slot, d.segs.filter((s) => !(s.far <= CLOSE))); this.ink.set(f.path + ' fine', f.slot, f.close ? d.segs.filter((s) => s.far <= CLOSE) : []); this.fill.set(f, f.slot, d.boxes)
+    // floor names go into one text, so a building is one key
+    f.keys ??= new Set()
+    const keep = new Set()
+    if (f.close) d.names.forEach((n, i) => { const k = f.path + '\n' + i; let t = n.text; if (n.room) { while (t.length > 3 && this.letters.width(t, n.size) > n.room) t = t.slice(0, -2) + '…' } keep.add(k); this.letters.put(k, f.slot, t, n) })
+    for (const k of f.keys) if (!keep.has(k)) this.letters.drop(k)
+    f.keys = keep
+    this.letter(f, away)
+    if (near) { f.face.geometry.dispose(); f.face.geometry = fronts(f.tower) }
+    if (f.face) f.face.visible = near && !!f.face.material.map
+  }
+  // the file's name on its roof
+  letter(f, away = f.slot ? null : f.node.position) {
+    const top = f.tower.floors.reduce((m, q) => Math.max(m, q.open ? 0 : q.y + q.h), 0.4), text = twoLines(f.name), rows = text.split('\n').length, wide = this.letters.width(text.split('\n').sort((a, b) => b.length - a.length)[0])
+    const size = Math.min(1.3, 5.1 / wide), dot = f.name.lastIndexOf('.'), flatText = [...text], colours = []
+    let n = 0; flatText.forEach((c, i) => { if (c !== '\n') { colours[i] = dot > 0 && n >= dot ? LOOK.line2 : LOOK.line; n++ } })
+    f.label = { size, wide: wide * size, rows, top }
+    this.letters.put('name ' + f.path, f.slot, text, { at: [(away?.x ?? 0), top + 0.1, (away?.z ?? 0) - 0.15], size, mode: 'roof', align: 'center', colours, weight: 1, minPx: 9, order: [0.86, 1], shift: [0, (rows - 1) * 1.12 + 0.18], drop: (rows - 1) * 0.56 + 0.5 })
+  }
+  pull(f, i) {
+    if (f.shown === i) return
+    const was = f.shown, had = f.roll
+    super.pull(f, i)
+    f.rolling = false
+    if (i === null) { this.ink.drop(f.path + ' lines'); f.roll = 0; f.open.visible = false } else { this.unpack(f); f.roll = f.kept ? 1 : was === null ? 0 : f.typing ? Math.max(had, 0.999) : 0.35; f.lines_ = null }
+    f.kept = false
+  }
+  release(f) {
+    if (!f.page) return
+    f.page.file = null; f.page.map?.dispose(); f.page.map = null; f.page = null; if (f.face) f.face.material.map = null; this.mould(f)
+  }
+  remove(path) {
+    const f = this.files.get(path)
+    if (!f) return
+    super.remove(path)
+    if (this.noted === f) this.measure(null)
+  }
+  clean(f) { this.ink.drop(f); this.ink.drop(f.path + ' fine'); this.ink.drop(f.path + ' lines'); this.fill.drop(f); for (const k of f.keys ?? []) this.letters.drop(k); this.letters.drop('name ' + f.path); this.ink.free(f.slot); this.group.remove(f.node); f.screen?.material.map?.dispose() }
+  district(q) { this.districts.set(q.folder, { node: new THREE.Group(), ...q, accent: this.accent(q.folder) }) }
+  layout() {
+    super.layout()
+    for (const f of this.files.values()) { if (f.cell) f.cell.d = this.districts.get(f.folder); if (!f.slot && f.tower) this.mould(f) }
+    this.paperDue = true
+  }
+  // the order things were made in: 0 for the first files committed, 1 for the last
+  history() {
+    const days = [...new Set([...this.files.values()].map((f) => f.born).filter(Boolean))].sort((a, b) => a - b)
+    this.dated = days.length > 0
+    for (const f of this.files.values()) { f.fresh = false; f.dated = this.dated; f.late = f.born ? days.indexOf(f.born) / Math.max(1, days.length) : this.dated ? 1 : 0.3; f.jit = Math.abs(Math.sin(f.path.length * 12.9 + f.path.charCodeAt(0) * 7.7)) % 1 }
+  }
+  // how much of a building is on the paper. f.draw, when somebody sets it, wins
+  drawn(f, dt) {
+    if (f.draw !== null) return f.draw
+    if (f.fresh) {
+      const t = f.typing, want = f.soon ? 0.16 : t ? 0.35 + 0.6 * (t.k / Math.max(1, t.order.length)) : 1
+      f.plot += Math.max(-1, Math.min(1, (want - f.plot) * 4)) * dt * (want < 1 ? 0.45 : 1.2)
+      return (f.plot = Math.min(1, want > 0.999 && f.plot > 0.985 ? 1 : f.plot))
+    }
+    const t = this.now
+    if (t > 6) return 1
+    const plan = Math.max(0, Math.min(1, (t - 0.5 - f.late * 1.1 - f.jit * 0.15) / 0.35)) * 0.15, u = Math.max(0, Math.min(1, (t - 1.35 - f.late * 1.35 - f.jit * 0.3) / 1.9))
+    return plan + 0.85 * u * (1.35 - 0.35 * u)
+  }
+  // the dimension line and the notes beside one building. null: rub them out
+  measure(f) {
+    const mode = f ? (f.shown === null ? 'whole' : 'open') : ''
+    if (this.noted === f && this.noteMode === mode && this.noteOf === f?.tower) return
+    this.noted = f; this.noteMode = mode; this.noteOf = f?.tower; this.noteAt = this.now
+    for (const k of this.noteKeys ?? []) this.letters.drop(k)
+    this.noteKeys = []; this.ink.drop('note')
+    if (!f?.tower) return
+    this.ink.move(this.note, f.pos); this.ink.state(this.note, { drawn: 0 })
+    const { floors, top, wide } = f.tower, x = -wide / 2 - 0.12, o = { px: 1.2, colour: LOOK.line2 }, z = 0.05
+    const segs = dim([x, 0, z], [x, top, z], [-0.42, 0, 0], floors.slice(0, -1).map((q) => (q.y - 0.045) / top), { ...o, from: 0, to: 0.6 })
+    const put = (k, text, how) => { this.noteKeys.push('note ' + k); this.letters.put('note ' + k, this.note, text, how) }
+    floors.forEach((q, i) => put('f' + i, String(q.to - q.from), { at: [x - 0.52, q.y + q.h / 2, z], size: 0.2, align: 'right', shift: [0, -0.35], vanish: 6, weight: 1, order: [0.3 + 0.4 * (q.y / top), 0.4 + 0.4 * (q.y / top)] }))
+    this.total = mode === 'whole' ? { value: f.lines.length, at: [x - 0.42, top + 0.34, z] } : null
+    if (mode === 'open') return this.ink.set('note', this.note, segs) // the sheet is out: nothing may crowd the code
+    const said = facts(f, this.links, this).filter((q) => q.kind !== 'lines').sort((a, b) => b.weight - a.weight).slice(0, 4), px = wide / 2
+    segs.push(...run([[px + 0.05, top, z], [px + 1.1, top + 1.05, z], [px + 1.5, top + 1.05, z]], { ...o, px: 1.4, colour: LOOK.line, from: 0.2, to: 0.7 }))
+    put('facts', said.map((q) => q.text).join('\n'), { at: [px + 1.65, top + 1.05, z], size: 0.42, mode: 'face-eye', shift: [0, -0.35], minPx: 9.5, weight: 1, order: [0.5, 1] })
+    this.ink.set('note', this.note, segs)
+  }
+  notes() {
+    if (!this.noted?.tower) return
+    const u = Math.min(1, (this.now - this.noteAt) / 0.7)
+    this.ink.move(this.note, this.noted.node.position); this.ink.state(this.note, { drawn: u })
+    if (!this.total) return
+    const n = Math.round(this.total.value * ease(u * 1.1)), text = `${n.toLocaleString('en-US')} LINE${n === 1 ? '' : 'S'}`
+    if (text !== this.told) { this.told = text; if (!this.noteKeys.includes('note total')) this.noteKeys.push('note total'); this.letters.put('note total', this.note, text, { at: this.total.at, size: 0.42, mode: 'face-eye', align: 'right', minPx: 10, weight: 1 }) }
+    else if (!this.noteKeys.includes('note total')) this.told = null
+  }
+  // names that would cover each other: the more important one stays
+  tidy(eye, height) {
+    const P = new THREE.Vector3(), taken = [], list = []
+    const looking = Math.max(0, Math.min(1, (this.letters.pitch - 0.3) / 0.2)), k = eye.projectionMatrix.elements[5] * height * 0.5
+    for (const f of this.files.values()) {
+      if (!f.label) continue
+      P.set(f.node.position.x, f.label.top * f.grow + 0.1, f.node.position.z - 0.15).applyMatrix4(eye.matrixWorldInverse)
+      if (P.z > -0.5) continue
+      const px = k / -P.z, em = Math.max(f.label.size, 9 / 0.7 / px) * px, w = (f.label.wide / f.label.size) * em, h = f.label.rows * em * 1.1 * (looking ? 0.75 : 1)
+      list.push({ f, x: P.x * px, y: P.y * px + h / 2, w: w * 1.04, h: h * 0.94, rank: (f === this.hover ? 1e6 : 0) + (f.touchedAt ? 1e5 + f.touchedAt : 0) + (this.links.users.get(f.path)?.size ?? 0) * 60 + Math.min(900, f.lines.length) * 0.05 + (f.named ? 25 : 0) })
+    }
+    list.sort((a, b) => b.rank - a.rank)
+    const note = this.total && this.letters.texts.get('note facts')
+    if (note?.n) { const { tower, node } = this.noted; P.set(node.position.x + tower.wide / 2 + 1.65, tower.top + 1.05, node.position.z).applyMatrix4(eye.matrixWorldInverse); if (P.z < -0.5) { const px = k / -P.z, em = Math.min(20, Math.max(0.42 * px, 13.6)), w = (note.width / 0.42) * em, h = (note.height / 0.42) * em; taken.push({ x: P.x * px + w / 2, y: P.y * px - h / 2 + em, w, h }) } }
+    for (const f of this.files.values()) { // an opened sheet is never written over, and has the name of its file on it
+      if (f.shown === null) continue
+      const s = this.size(f); P.set(f.node.position.x, s.y, f.node.position.z + s.z).applyMatrix4(eye.matrixWorldInverse)
+      if (P.z < -0.5) taken.push({ x: P.x * (k / -P.z), y: P.y * (k / -P.z), w: (WIDE + 0.5) * (k / -P.z), h: (s.h + 0.4) * (k / -P.z) })
+    }
+    for (const q of list) {
+      const free = q.f.shown === null && q.f.grow > 0.5 && taken.every((o) => Math.abs(o.x - q.x) > (o.w + q.w) / 2 || Math.abs(o.y - q.y) > (o.h + q.h) / 2) && !this.behind(q.f, eye.position)
+      if (free) taken.push(q)
+      q.f.named = free; this.letters.show('name ' + q.f.path, free)
+    }
+  }
+  // is something taller between the name of f and the eye?
+  behind(f, eye) {
+    const y0 = f.label.top * f.grow + 0.5
+    for (const dx of [-1, 1]) {
+      const x0 = f.node.position.x + dx * f.label.wide * 0.48, z0 = f.node.position.z - 0.8, dX = eye.x - x0, dy = eye.y - y0, dz = eye.z - z0
+      for (const g of this.files.values()) {
+        if (g === f || !g.tower) continue
+        const p = g.node.position, h = g.tower.top * g.grow, w = g.tower.wide / 2
+        let a = 2.2 / Math.hypot(dX, dy, dz), b = Math.min(1, (h - y0) / dy)
+        if (b <= a) continue
+        const u = (p.x - w - x0) / dX, v = (p.x + w - x0) / dX, s = (p.z - 2.6 - z0) / dz, t = (p.z - z0) / dz
+        a = Math.max(a, Math.min(u, v), Math.min(s, t)); b = Math.min(b, Math.max(u, v), Math.max(s, t))
+        if (a < b) return true
+      }
+    }
+    return false
+  }
+  assign(camera) {
+    if (this.now < 5) return // while it is being drawn there is nothing to read yet
+    super.assign(camera)
+  }
+  paintFace(f) {
+    const ppu = Math.min(NEAR, 2048 / f.tower.top), c = canvas(f.tower.wide * ppu, f.tower.top * ppu)
+    facade(c, f, f.tower, f.accent, ppu, true)
+    if (!f.face) { f.face = new THREE.Mesh(new THREE.BufferGeometry(), flat(null, { transparent: true, depthWrite: false })); f.face.userData.file = f; f.face.renderOrder = 4; f.node.add(f.face) }
+    const first = !f.page.map
+    f.page.map?.dispose(); f.page.map = texture(c, this.aniso); f.face.material.map = f.page.map; f.face.material.needsUpdate = true; f.faceDirty = false
+    if (first) this.mould(f)
+  }
+  update(dt, camera, height = innerHeight) {
+    this.now += dt
+    if (!this.laid) this.layout()
+    for (const f of this.files.values()) if (!f.built) this.build(f)
+    this.links.update(this)
+    if (this.paperDue) { this.paperDue = false; this.paper.layout(this) }
+    this.assign(camera)
+    const k = 1 - Math.exp(-dt * 6), t = this.now
+    let pages = 1, faces = 1, turns = 10
+    for (const f of this.files.values()) {
+      f.node.position.lerp(f.pos, k)
+      const close = camera.position.distanceTo(f.node.position) < CLOSE + (f.close ? 14 : 10)
+      if (close !== !!f.close && turns-- > 0) { f.close = close; this.mould(f) }
+      f.grow += ((this.blocks(f, camera) ? 0.05 : 1) - f.grow) * k
+      if (f.grow > 0.999) f.grow = 1
+      f.node.scale.y = f.grow
+      const p = f.node.position
+      if (f.slot) { this.ink.move(f.slot, { x: p.x, y: p.y, z: p.z, sy: f.grow }); this.ink.state(f.slot, { drawn: this.drawn(f, dt), boil: f.typing ? 1 : 0 }) }
+      // the paper has to be open before anybody writes on it
+      const waiting = f.shown !== null && f.roll < 1
+      if (f.typing && !waiting && f.typing.step(dt)) { f.typing = null; f.dirty = f.faceDirty = true; if (f.fresh) this.mould(f); this.typed?.(f) } else if (f.typing) { this.scrollTo(f, f.typing.line ?? 0); if (!waiting) this.typingNow?.(f) }
+      if (f.marks.size) { const newest = Math.max(...f.marks.values()); if (t - newest > FRESH) { f.marks.clear(); f.gone = null; f.dirty = true } else if (t - newest > FRESH - 5 && t - (f.faded ?? 0) > 0.25) { f.dirty = true; f.faded = t } }
+      if (f.shown !== null) { const idle = !f.typing && !f.held && t > (f.until ?? 0); if (idle !== !!f.rolling) { f.rolling = idle; this.tell?.(idle ? 'close' : 'open', { f, floor: f.tower.floors[f.shown] }) } }
+      if (f.faceDirty && f.page && faces > 0) { this.paintFace(f); faces-- }
+      f.open.visible = f.shown !== null && !!f.drawn
+      if (f.shown === null) continue
+      const s = this.size(f)
+      if (f.rows !== s.rows) { f.rows = s.rows; f.dirty = true; f.drawn = false }
+      if (!f.sheet || f.sheet.height !== Math.round(s.h * PPU)) { f.sheet = canvas(WIDE * PPU, s.h * PPU); f.drawn = false; f.dirty = true }
+      if (f.drawn) f.roll = f.rolling ? f.roll - dt / 0.35 : Math.min(1, f.roll + dt / 0.55)
+      if (f.roll <= 0 && f.rolling) { this.pull(f, null); continue }
+      const open = f.rolling ? Math.max(0, f.roll) ** 0.7 : ease(f.roll)
+      f.out += ((f.rolling && f.roll < 0.3 ? 0.3 : 1) - f.out) * k
+      this.spread(f, s, open)
+      if (f.dirty && pages > 0) {
+        sharp(f.sheet, f, this.pen(f), this.view(f))
+        f.screen.material.map?.dispose(); f.screen.material.map = texture(f.sheet, this.aniso); f.screen.material.needsUpdate = true
+        f.dirty = false; pages--; f.drawn = true; f.at_ = f.typing ? f.typing.line - f.top : null
+      } else if (f.typing && f.drawn && !waiting) this.typeInto(f)
+    }
+    for (const f of this.sinking ?? []) { f.leaving -= dt; if (f.slot) this.ink.state(f.slot, { drawn: Math.max(0, f.leaving) }); if (f.leaving <= 0) this.clean(f) } // rubbed out in the opposite order
+    if (this.sinking) this.sinking = this.sinking.filter((f) => f.leaving > 0)
+    this.notes()
+    if (t - this.passed > 0.25) { this.passed = t; this.tidy(camera, height) }
+    this.paper.update(dt, this, camera, this.sheet ?? { brushed: Math.min(1, t / 1.15), front: Math.max(0, Math.min(1, (t - 0.45) / 2.6)), wall: Math.max(0, Math.min(1, (t - 2.1) / 2.8)) })
+  }
+  // where the opened sheet and its roll are, and the thin lines back to the floor it came from
+  spread(f, s, open) {
+    f.open.position.set(0, s.y / f.grow, s.z * f.out); f.open.scale.y = 1 / f.grow
+    f.rolled.roll.value = open >= 0.999 ? 1 : open; f.rolled.tall.value = s.h
+    f.screen.scale.set(WIDE, s.h, 1); f.screen.position.z = 0.02
+    const h = Math.max(0.02, s.h * open)
+    f.back.scale.set(WIDE + 0.06, h + 0.05, 0.05); f.back.position.set(0, (s.h - h) / 2, -0.02)
+    f.shade.scale.set(WIDE + 0.2, h + 0.15, 1); f.shade.position.set(0.16, (s.h - h) / 2 - 0.16, -0.3)
+    f.tube.visible = open < 0.985; f.tube.scale.set(WIDE + 0.2, 1, 1); f.tube.position.set(0, s.h / 2 - s.h * open, ROLL + 0.02)
+    const sig = `${s.y.toFixed(2)} ${s.h.toFixed(2)} ${f.shown} ${f.out > 0.97}`
+    if (sig !== f.lines_ && f.slot) {
+      f.lines_ = sig
+      const q = s.q, o = { px: 1.2, style: STYLE.hidden, colour: LOOK.line2 }, z = s.z
+      this.ink.set(f.path + ' lines', f.slot, f.out > 0.97 ? [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([x, y]) => seg([(x * q.w) / 2, q.y + (y > 0 ? q.h : 0), 0.02], [(x * WIDE) / 2, Math.max(0.05, s.y + (y * s.h) / 2), z - 0.05], o)) : [])
+    }
+  }
+  clear() { this.ink.clear(); this.fill.clear(); this.letters.clear(); for (const f of [...this.files.values(), ...(this.sinking ?? [])]) this.ink.free(f.slot); this.ink.free(this.note); this.scene.remove(this.group) }
+}
+// an agent's colour, dark enough to be read on paper
+const INKED = (hex) => '#' + new THREE.Color(hex).multiplyScalar(0.42).getHexString()
 
 // New lines appear a character at a time. The lines are already true; this only holds back how much is shown.
 export class Typing {

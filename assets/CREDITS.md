@@ -36,3 +36,10 @@ drawn by the code in `tapestry/`, and the music and needle sounds are synthesise
 layout (a long band with borders, short captions and trees between scenes) follows the Bayeux Tapestry, an eleventh century
 work; nothing is traced or copied from it. The only bundled asset is the Familjen Grotesk font (SIL Open Font License), for
 the words under each scene.
+
+## The drawing
+
+`fonts/RoutedGothic-Regular.ttf` is Routed Gothic by Darren Embry (https://webonastick.com/fonts/routed-gothic/), SIL Open Font
+License 1.1, unchanged; the licence is beside it. It is traced from a Leroy lettering template. Downloaded on 27 December 2026
+from the author's repository, https://github.com/dse/routed-gothic (commit 365e340), because the archive on the page was missing.
+Everything else in the drawing is made by the code in `stage/`.
