@@ -11,9 +11,11 @@ const folderOf = (p) => (p.includes('/') ? p.slice(0, p.indexOf('/')) : '')
 
 const box = new THREE.BoxGeometry(1, 1, 1)
 const front = new THREE.PlaneGeometry(1, 1)
-const SOLID = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: LOOK.rough, metalness: LOOK.metal })
+const STEPS = (() => { const t = new THREE.DataTexture(new Uint8Array([140, 140, 140, 255, 205, 205, 205, 255, 255, 255, 255, 255]), 3, 1); t.needsUpdate = true; return t })()
+const SOLID = LOOK.toon ? new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: STEPS, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: LOOK.rough, metalness: LOOK.metal })
 const TRIM = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
 const clock = { value: 0 }
+const EDGE = new THREE.LineBasicMaterial({ color: LOOK.edges ?? '#000000', toneMapped: false })
 const LIGHTS = new THREE.ShaderMaterial({
   uniforms: { t: clock }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: 'attribute float seed; uniform float t; varying vec3 c; void main(){ vec4 m = modelViewMatrix * vec4(position, 1.); float on = step(.45, fract(seed * 7.31 + floor(t * (.12 + seed * .3) + seed * 9.) * .37)); c = mix(vec3(1., .78, .42), vec3(.5, .8, 1.), step(.7, fract(seed * 3.7))) * on; gl_PointSize = clamp(170. / -m.z, 1.5, 7.); gl_Position = projectionMatrix * m; }',
@@ -44,13 +46,13 @@ export class World {
     f = { path, lines, soon, folder, accent, name: path.slice(path.lastIndexOf('/') + 1), top: 0, typing: null, marks: new Map(), gone: null, pos: null, dirty: true }
     const node = new THREE.Group()
     const solid = new THREE.Mesh(new THREE.BufferGeometry(), SOLID), trim = new THREE.Mesh(new THREE.BufferGeometry(), TRIM), face = new THREE.Mesh(new THREE.BufferGeometry(), flat(null))
-    const name = sign(f, accent, this.aniso), lights = new THREE.Points(new THREE.BufferGeometry(), LIGHTS)
+    const name = sign(f, accent, this.aniso), lights = new THREE.Points(new THREE.BufferGeometry(), LIGHTS), edges = new THREE.LineSegments(new THREE.BufferGeometry(), EDGE)
     solid.castShadow = solid.receiveShadow = trim.castShadow = !!LOOK.shadows; lights.visible = !!LOOK.windows
     const open = new THREE.Group(), screen = new THREE.Mesh(front, flat(null)), back = new THREE.Mesh(box, BACK), edge = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: accent, toneMapped: false }))
     open.add(back, screen, edge); open.visible = false
     screen.userData.file = face.userData.file = solid.userData.file = f
-    node.add(solid, trim, face, lights, name, open)
-    Object.assign(f, { node, solid, trim, face, lights, sign: name, open, screen, back, edge, built: false, shown: null, out: 0, grow: 0.01 })
+    node.add(solid, trim, face, lights, edges, name, open)
+    Object.assign(f, { node, solid, trim, face, lights, edges, sign: name, open, screen, back, edge, built: false, shown: null, out: 0, grow: 0.01 })
     this.group.add(node); this.files.set(path, f); this.laid = false
     return f
   }
@@ -64,7 +66,7 @@ export class World {
   }
   mould(f) {
     const g = shell(f.tower, f.accent)
-    for (const k of ['solid', 'trim', 'face', 'lights']) { f[k].geometry.dispose(); f[k].geometry = g[k] }
+    for (const k of ['solid', 'trim', 'face', 'lights', 'edges']) { f[k].geometry.dispose(); f[k].geometry = g[k] }
     const up = f.tower.floors.filter((q) => !q.hidden).reduce((m, q) => Math.max(m, q.y + q.h), 0.4)
     f.sign.position.set(0, up + 0.5, -0.4)
   }
@@ -130,7 +132,14 @@ export class World {
     slab.position.set(q.x + q.w / 2, 0.004, q.z + q.d / 2)
     const [a, b, c, d] = [q.x, q.x + q.w, q.z, q.z + q.d]
     const rim = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([[a, c], [b, c], [b, c], [b, d], [b, d], [a, d], [a, d], [a, c]].map(([x, z]) => new THREE.Vector3(x, 0.012, z))), new THREE.LineBasicMaterial({ color: accent, transparent: true, opacity: 0.65, toneMapped: false }))
-    node.add(slab, rim); this.group.add(node)
+    node.add(slab, rim)
+    if (LOOK.plate) { // the district has thickness: a baseplate, an island, a platform
+      const [tall, colour] = LOOK.plate, side = typeof colour === 'string' ? new THREE.Color(colour) : new THREE.Color(accent).multiplyScalar(colour)
+      const base = new THREE.Mesh(new THREE.BoxGeometry(q.w, tall, q.d), new THREE.MeshStandardMaterial({ color: side, roughness: 0.8, metalness: LOOK.metal * 0.5 }))
+      base.position.set(slab.position.x, -tall / 2 - 0.004, slab.position.z); base.receiveShadow = true
+      node.add(base)
+      if (LOOK.edges) node.add(new THREE.LineSegments(new THREE.EdgesGeometry(base.geometry), EDGE).translateX(base.position.x).translateY(base.position.y).translateZ(base.position.z))
+    }; this.group.add(node)
     this.districts.set(q.folder, { node, ...q, accent })
   }
 

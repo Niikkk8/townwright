@@ -22,18 +22,32 @@ void main(){
     c += mix(vec3(.05, .55, .42), vec3(.30, .20, .75), k) * exp(-wave * wave * 260.) * smoothstep(.3, .85, fold) * .55 * aurora;
   }
   vec2 g = vec2(a * 130., up * 190.); vec2 cell = floor(g); float star = h(cell);
+  if (stars > 1.2) c += vec3(.7, .78, 1.) * step(.99, h(floor(vec2(a * 90., up * 130.) + 40.))) * smoothstep(.4, 0., length(fract(vec2(a * 90., up * 130.) + 40.) - .5)) * .7;
   c += vec3(.75, .82, 1.) * step(.992, star) * smoothstep(.45, .0, length(fract(g) - .5)) * (.5 + .5 * sin(t * 2. + star * 90.)) * smoothstep(.02, .2, up) * stars;
   gl_FragColor = vec4(c, 1.);
   #include <colorspace_fragment>
 }`
 const GROUND = `
-uniform float t; uniform vec4 from[6]; uniform vec3 tint[6], base, gridc, sweepc, hazec; varying vec3 w;
+uniform float t, mode; uniform vec4 from[6]; uniform vec3 tint[6], base, gridc, sweepc, hazec; varying vec3 w;
 float line(vec2 p, float every){ vec2 q = abs(fract(p / every - .5) - .5) / fwidth(p / every); return 1. - min(min(q.x, q.y), 1.); }
 void main(){
   float far = length(w.xz - cameraPosition.xz);
+  if (mode > 2.5 && mode < 3.5) discard; // in orbit there is no floor
   vec3 c = base;
-  float g = line(w.xz, 1.5) * .35 + line(w.xz, 12.);
-  c = mix(c, gridc, min(1., g) * smoothstep(120., 20., far));
+  float g = 0.;
+  if (mode < .5) { g = line(w.xz, 1.5) * .35 + line(w.xz, 12.); c = mix(c, gridc, min(1., g) * smoothstep(120., 20., far)); }
+  else if (mode < 1.5) { // water
+    vec2 p = w.xz * .22;
+    float a = sin(p.x * 1.7 + t * .8 + sin(p.y * 1.3 + t * .5)) * sin(p.y * 2.1 - t * .6 + sin(p.x * .9));
+    float b = sin(p.x * 4.3 - t * 1.3 + p.y * 2.) * sin(p.y * 5.1 + t * 1.1);
+    c = mix(c, gridc, smoothstep(-.2, 1., a) * .75);
+    c = mix(c, sweepc, smoothstep(.55, .95, a * .6 + b * .5) * .8 * smoothstep(150., 30., far));
+  }
+  else if (mode < 2.5) { // halftone dots
+    vec2 q = fract(w.xz * mat2(.7, .7, -.7, .7) / .8) - .5;
+    c = mix(c, gridc, (1. - smoothstep(.17, .2, length(q))) * .55 * smoothstep(90., 20., far));
+  }
+  else { g = line(w.xz, 1.) * .3 + line(w.xz, 6.); c = mix(c, gridc, min(1., g) * smoothstep(130., 30., far)); } // drafting paper
   // a slow sweep across the whole floor
   float sweep = fract((w.x + w.z * .5) / 90. - t * .06);
   c = mix(c, sweepc, pow(sweep, 24.) * min(1., .25 + g) * .8);
@@ -55,9 +69,15 @@ export function sky(scene) {
 }
 export function ground(scene) {
   const col = (h) => ({ value: new THREE.Color(h) })
-  const uniforms = { base: col(LOOK.ground[0]), gridc: col(LOOK.ground[1]), sweepc: col(LOOK.ground[2]), hazec: col(LOOK.fog), t: { value: 0 }, from: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, tint: { value: Array.from({ length: 6 }, () => new THREE.Color()) } }
+  const uniforms = { base: col(LOOK.ground[0]), gridc: col(LOOK.ground[1]), sweepc: col(LOOK.ground[2]), hazec: col(LOOK.fog), t: { value: 0 }, mode: { value: LOOK.floor }, from: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, tint: { value: Array.from({ length: 6 }, () => new THREE.Color()) } }
   const m = new THREE.Mesh(new THREE.PlaneGeometry(700, 700).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms, depthWrite: false, vertexShader: 'varying vec3 w; void main(){ vec4 p = modelMatrix * vec4(position, 1.); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }', fragmentShader: GROUND }))
-  m.position.y = -0.02; m.renderOrder = -4; scene.add(m)
+  m.position.y = -0.02 + LOOK.floorY; m.renderOrder = -4; scene.add(m)
+  if (LOOK.planet) {
+    const planet = new THREE.Mesh(new THREE.SphereGeometry(150, 96, 64), new THREE.ShaderMaterial({ fog: false,
+      vertexShader: 'varying vec3 n, o, e; void main(){ n = normalize(mat3(modelMatrix) * normal); o = position; vec4 p = modelMatrix * vec4(position, 1.); e = normalize(cameraPosition - p.xyz); gl_Position = projectionMatrix * viewMatrix * p; }',
+      fragmentShader: 'varying vec3 n, o, e; float h(vec3 p){ return fract(sin(dot(p, vec3(12.9, 78.2, 37.7))) * 43758.5); } float v(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(mix(h(i), h(i+vec3(1,0,0)), f.x), mix(h(i+vec3(0,1,0)), h(i+vec3(1,1,0)), f.x), f.y), mix(mix(h(i+vec3(0,0,1)), h(i+vec3(1,0,1)), f.x), mix(h(i+vec3(0,1,1)), h(i+vec3(1,1,1)), f.x), f.y), f.z); } void main(){ float land = v(o*.035)*.6 + v(o*.09)*.3 + v(o*.22)*.1; float cloud = smoothstep(.52,.75, v(o*.05+7.)*.6 + v(o*.14)*.4); vec3 c = mix(vec3(.02,.10,.28), vec3(.10,.30,.20), smoothstep(.5,.56,land)); c = mix(c, vec3(.8,.85,.95), cloud*.8); float sun = clamp(dot(n, normalize(vec3(-.6,.7,.35)))*1.2+.1, 0., 1.); float rim = pow(1. - max(0., dot(n, e)), 2.5); gl_FragColor = vec4(c*sun + vec3(.25,.5,1.)*rim*(sun*.9+.12), 1.);\n#include <colorspace_fragment>\n }' }))
+    planet.position.set(-60, -215, -150); scene.add(planet)
+  }
   return {
     update(t, agents) {
       uniforms.t.value = t

@@ -73,10 +73,12 @@ export function shell(tower, accent) {
     if (f.todo) { block('#d8dded', 0.025, 0.5, 0.025, f.w / 2 + 0.12, f.y + f.h - 0.02); block('#ffb020', 0.3, 0.17, 0.02, f.w / 2 + 0.28, f.y + f.h + 0.14) }
   }
   const up = tower.floors.find((f) => !f.open && !f.hidden)
-  if (up) roof(up, accent, solid, trim)
+  if (up && !LOOK.studs) roof(up, accent, solid, trim)
+  if (up && LOOK.studs) for (let x = -up.w / 2 + 0.3; x < up.w / 2 - 0.15; x += 0.46) for (let z = -0.3; z > -up.d + 0.15; z -= 0.46) solid.push(paint(new THREE.CylinderGeometry(0.14, 0.14, 0.11, 14).translate(x, up.y + up.h + 0.055, z), new THREE.Color(LOOK.wall).lerp(colourOf(accent, up.kind), LOOK.tint)))
   const join = (list) => (list.length ? mergeGeometries(list) : new THREE.BufferGeometry())
   const lights = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1))
   const out = { solid: join(solid), trim: join(trim), face: join(face), lights }
+  out.edges = LOOK.edges && solid.length ? new THREE.EdgesGeometry(out.solid, 35) : new THREE.BufferGeometry()
   for (const g of [...solid, ...trim, ...face]) g.dispose()
   return out
 }
