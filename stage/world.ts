@@ -19,7 +19,7 @@ export class World {
     this.scene = scene; this.name = name; this.aniso = renderer.capabilities.getMaxAnisotropy()
     this.files = new Map(); this.districts = new Map(); this.colours = new Map()
     this.group = new THREE.Group(); scene.add(this.group)
-    this.pool = []; this.now = 0; this.bounds = new THREE.Box3()
+    this.renderer = renderer; this.pool = []; this.now = 0; this.bounds = new THREE.Box3()
     this.imports = null
   }
   accent(folder) {
@@ -37,8 +37,10 @@ export class World {
     const plinth = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: new THREE.Color(accent).multiplyScalar(0.45), toneMapped: false }))
     plinth.scale.set(WIDE + 0.3, 0.07, DEEP + 0.3); plinth.position.z = -DEEP / 2
     const screen = new THREE.Mesh(front, flat(null)); screen.userData.file = f
-    node.add(body, cap, plinth, screen)
-    Object.assign(f, { node, body, cap, screen })
+    const mirror = new THREE.Mesh(front, flat(null, { transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide }))
+    mirror.renderOrder = -1
+    node.add(body, cap, plinth, screen, mirror)
+    Object.assign(f, { node, body, cap, screen, mirror })
     this.group.add(node); this.files.set(path, f); this.laid = false
     return f
   }
@@ -85,7 +87,8 @@ export class World {
   }
   district(q) {
     const accent = this.accent(q.folder), node = new THREE.Group()
-    const slab = new THREE.Mesh(new THREE.PlaneGeometry(q.w, q.d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(accent).lerp(new THREE.Color('#0a0f1c'), 0.965), toneMapped: false }))
+    const slab = new THREE.Mesh(new THREE.PlaneGeometry(q.w, q.d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(accent).lerp(new THREE.Color('#0a0f1c'), 0.965), toneMapped: false, depthWrite: false }))
+    slab.renderOrder = -2
     slab.position.set(q.x + q.w / 2, 0.004, q.z + q.d / 2)
     const [a, b, c, d] = [q.x, q.x + q.w, q.z, q.z + q.d]
     const rim = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([[a, c], [b, c], [b, c], [b, d], [b, d], [a, d], [a, d], [a, c]].map(([x, z]) => new THREE.Vector3(x, 0.012, z))), new THREE.LineBasicMaterial({ color: accent, transparent: true, opacity: 0.65, toneMapped: false }))
@@ -118,6 +121,18 @@ export class World {
     return new THREE.Vector3(f.node.position.x - WIDE / 2 + 0.3 + Math.min(col, COLS) * ((WIDE - 0.4) / COLS), heightOf(this.rows(f)) - HEAD - (r + 0.5) * LINE + 0.07, f.node.position.z + 0.02)
   }
 
+  // only the line or two that just changed are painted and sent to the graphics card
+  typeInto(f) {
+    const now = Math.max(0, Math.min(WIN - 1, f.typing.line - f.top)), from = Math.max(0, Math.min(now, f.at_ ?? now))
+    f.at_ = now
+    sharp(f.page.canvas, f, f.accent, this.view(f), [from, now])
+    const lh = LINE * PPU, y = Math.floor(HEAD * PPU + from * lh), tall = Math.ceil((now - from + 1) * lh) + 1, page = f.page.canvas
+    const strip = canvas(page.width, tall)
+    strip.getContext('2d').drawImage(page, 0, y, page.width, tall, 0, 0, page.width, tall)
+    const t = texture(strip, 1)
+    this.renderer.copyTextureToTexture(t, f.page.texture, null, new THREE.Vector2(0, page.height - y - tall))
+    t.dispose()
+  }
   release(f) {
     if (!f.page) return
     f.page.file = null; f.page = null; f.screen.material.map = f.far ?? null; f.screen.material.needsUpdate = true; f.sketchDirty = true; f.cropped = null
@@ -147,14 +162,14 @@ export class World {
     if (!this.laid) this.layout()
     this.assign(camera, wanted)
     const ease = 1 - Math.exp(-dt * 6)
-    let budget = 3 // pictures redrawn in one frame
+    let budget = 3, pages = 1 // sketches and full pages redrawn in one frame
     for (const f of this.files.values()) {
-      if (f.typing && f.typing.step(dt)) { f.typing = null; f.dirty = f.sketchDirty = true }
-      else if (f.typing) { f.dirty = true; this.scrollTo(f, f.typing.line ?? 0) }
-      if (f.marks.size) { const newest = Math.max(...f.marks.values()); if (this.now - newest > FRESH) { f.marks.clear(); f.gone = null; f.dirty = f.sketchDirty = true } else if (this.now - newest > FRESH - 5) f.dirty = true }
+      if (f.typing && f.typing.step(dt)) { f.typing = null; f.dirty = f.sketchDirty = true; this.typed?.(f) }
+      else if (f.typing) { this.scrollTo(f, f.typing.line ?? 0); this.typingNow?.(f) }
+      if (f.marks.size) { const newest = Math.max(...f.marks.values()); if (this.now - newest > FRESH) { f.marks.clear(); f.gone = null; f.dirty = f.sketchDirty = true } else if (this.now - newest > FRESH - 5 && this.now - (f.faded ?? 0) > 0.25) { f.dirty = true; f.faded = this.now } }
       f.node.position.lerp(f.pos, ease)
       const rows = this.rows(f), h = heightOf(rows)
-      f.h += (h - f.h) * ease
+      if (this.now > (f.rise ?? 0)) f.h += (h - f.h) * ease
       f.screen.scale.set(WIDE, f.h, 1)
       f.body.scale.set(WIDE, Math.max(0.01, f.h - 0.01), DEEP)
       f.cap.scale.set(WIDE + 0.04, 0.04, DEEP + 0.04); f.cap.position.set(0, f.h, -DEEP / 2)
@@ -165,7 +180,8 @@ export class World {
         map.repeat.set(1, part); map.offset.set(0, 1 - part)
       }
       if (f.page) {
-        if (f.dirty && (budget > 0 || f.typing)) { sharp(f.page.canvas, f, f.accent, this.view(f)); f.page.texture.needsUpdate = true; f.dirty = false; budget--; f.drawn = true }
+        if (f.dirty && pages > 0) { sharp(f.page.canvas, f, f.accent, this.view(f)); f.page.texture.needsUpdate = true; f.dirty = false; pages--; f.drawn = true; f.at_ = f.typing ? f.typing.line - f.top : null }
+        else if (f.typing && f.drawn) this.typeInto(f)
         if (f.drawn && f.screen.material.map !== f.page.texture) { f.screen.material.map = f.page.texture; f.screen.material.needsUpdate = true }
       } else {
         f.drawn = false
@@ -176,6 +192,8 @@ export class World {
         }
       }
       f.screen.visible = !!f.screen.material.map
+      f.mirror.visible = f.screen.visible; f.mirror.scale.set(WIDE, -f.h, 1); f.mirror.position.y = -0.02
+      if (f.mirror.material.map !== f.screen.material.map) { f.mirror.material.map = f.screen.material.map; f.mirror.material.needsUpdate = true }
     }
     for (const f of this.sinking ?? []) { f.leaving -= dt; f.node.position.y -= dt * 6; if (f.leaving <= 0) this.group.remove(f.node) }
     if (this.sinking) this.sinking = this.sinking.filter((f) => f.leaving > 0)

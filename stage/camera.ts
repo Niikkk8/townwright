@@ -12,7 +12,7 @@ export class Camera {
     this.at = new THREE.Vector3(); this.yaw = 0; this.pitch = 0.6; this.dist = 40
     this.want = { at: new THREE.Vector3(), yaw: 0, pitch: 0.6, dist: 40 }
     this.turn = { yaw: 0, pitch: 0, dist: 1 } // what the person has dragged or zoomed on top
-    this.keys = new Set(); this.ray = new THREE.Raycaster()
+    this.keys = new Set(); this.ray = new THREE.Raycaster(); this.lift = 0
     this.listen(view)
   }
   set(mode, jump = false) {
@@ -40,11 +40,20 @@ export class Camera {
     }
     this.want.at.copy(at); this.want.yaw = yaw; this.want.pitch = pitch; this.want.dist = fit(at)
   }
+  // a shot that takes over following for a moment: somewhere to look, and from how far
+  shot(points, seconds, { yaw = 0.3, pitch = 0.42, least = 11 } = {}) {
+    if (this.mode !== 'follow') return
+    const at = points.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(points.length)
+    const half = Math.tan((this.eye.fov * Math.PI) / 360), far = Math.max(...points.map((p) => p.distanceTo(at)))
+    this.cut = { at, dist: Math.min(70, Math.max(least, (far * 1.25) / half / Math.max(1, this.eye.aspect * 0.7) + 5)), yaw, pitch, until: this.clock + seconds }
+  }
   follow(id) { if (id) { this.who = id; this.held = this.clock } this.set('follow') }
   focus(file) { this.file = file; this.set('read'); this.line = file.top + 14 }
   walkTo(x, z) { this.set('walk'); this.want.at.set(x, 1.6, z); this.want.pitch = 0.22; this.want.dist = 9; this.want.yaw = 0 }
   busy(id) {
-    if (this.clock - this.held > HOLD || !this.agents.get(this.who)) { this.who = id; this.held = this.clock }
+    const now = this.agents.get(this.who), mine = this.agents.get(id)
+    const writing = (a) => a && !a.gone && !!a.bot.file?.typing
+    if (!now || now.gone || (writing(mine) && !writing(now)) || (this.clock - this.held > HOLD && !writing(now))) { this.who = id; this.held = this.clock }
     if (this.mode === 'overview' && !this.touched) this.set('follow')
   }
   changed(file) { this.hand = { file, until: this.clock + 8 } } // you, typing in your own editor
@@ -55,13 +64,15 @@ export class Camera {
     const dist = Math.max(4.6, (WIDE + 2.5) / (2 * half * this.eye.aspect))
     const tall = 2 * half * dist, h = heightOf(this.world().rows(file))
     this.want.at.set(file.node.position.x + 0.42, h <= tall ? h / 2 + 0.12 : clamp(y, tall / 2 - 0.15, h - tall / 2 + 0.25), file.node.position.z)
-    this.want.dist = dist; this.want.yaw = 0.035; this.want.pitch = 0.02
+    this.want.dist = dist; this.want.yaw = 0.035 + Math.sin(this.clock * 0.23) * 0.05; this.want.pitch = 0.03 + Math.sin(this.clock * 0.31) * 0.012
   }
   update(dt) {
     this.clock += dt
     const world = this.world()
     if (!world) return
-    if (this.mode === 'follow') {
+    if (this.mode === 'follow' && this.cut && this.clock < this.cut.until) {
+      this.want.at.copy(this.cut.at); this.want.dist = this.cut.dist; this.want.pitch = this.cut.pitch; this.want.yaw = this.cut.yaw + (this.cut.until - this.clock) * 0.05
+    } else if (this.mode === 'follow') {
       let a = this.agents.get(this.who)
       if (!a?.bot.file || a.gone) { a = [...this.agents.values()].filter((q) => q.bot.file && !q.gone).sort((p, q) => (q.since ?? 0) - (p.since ?? 0))[0]; this.who = a?.id ?? this.who }
       const mine = this.hand && this.clock < this.hand.until && !a?.bot.file?.typing ? this.hand.file : null
@@ -70,20 +81,23 @@ export class Camera {
       if (f?.typing) this.last = { file: f, until: this.clock + 6 }
       if (f && world.files.has(f.path)) this.face(f, world.at(f, f.typing?.line ?? f.top + 16).y)
       else this.overview()
-    } else if (this.mode === 'read' && this.file) this.face(this.file, world.at(this.file, this.line).y)
+    } else if (this.mode === 'overview' && !this.touched) this.want.yaw = 0.2 + Math.sin(this.clock * 0.09) * 0.22
+    else if (this.mode === 'read' && this.file) this.face(this.file, world.at(this.file, this.line).y)
     else if (this.mode === 'walk') {
       const k = this.keys, f = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0), s = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0)
       const speed = (k.has('shift') ? 22 : 9) * dt, y = this.want.yaw
       this.want.at.x += (-Math.sin(y) * f + Math.cos(y) * s) * speed
       this.want.at.z += (-Math.cos(y) * f - Math.sin(y) * s) * speed
     }
-    const ease = 1 - Math.exp(-dt * 3.6)
-    this.at.lerp(this.want.at, ease)
+    const ease = 1 - Math.exp(-dt * 3.2)
+    const travel = Math.hypot(this.want.at.x - this.at.x, this.want.at.z - this.at.z)
+    this.lift += ((this.mode === 'walk' ? 0 : Math.min(1, Math.max(0, travel - 1.5) / 7)) - this.lift) * (1 - Math.exp(-dt * 7))
+    this.at.lerp(this.want.at, ease * (1 - this.lift * 0.35))
     this.yaw += (this.want.yaw + this.turn.yaw - this.yaw) * ease
     this.pitch += (clamp(this.want.pitch + this.turn.pitch, 0.02, 1.45) - this.pitch) * ease
     this.dist += (this.want.dist * this.turn.dist - this.dist) * ease
-    const c = Math.cos(this.pitch)
-    this.eye.position.set(this.at.x + Math.sin(this.yaw) * c * this.dist, Math.max(0.3, this.at.y + Math.sin(this.pitch) * this.dist), this.at.z + Math.cos(this.yaw) * c * this.dist)
+    const pitch = this.pitch + this.lift * Math.max(0, 0.75 - this.pitch), dist = this.dist + this.lift * Math.min(16, travel * 0.7), c = Math.cos(pitch)
+    this.eye.position.set(this.at.x + Math.sin(this.yaw) * c * dist, Math.max(0.3, this.at.y + Math.sin(pitch) * dist), this.at.z + Math.cos(this.yaw) * c * dist)
     this.eye.lookAt(this.at)
     const fog = this.fog
     if (fog) { fog.near = this.dist + 25; fog.far = this.dist * 2.4 + 110 }

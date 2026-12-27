@@ -21,8 +21,8 @@ const glowMap = () => {
 }
 
 export class Bot {
-  constructor(source, scene, colour, start) {
-    this.colour = colour
+  constructor(source, scene, colour, start, parent = null) {
+    this.colour = colour; this.parent = parent; this.born = 0; this.spin = 0; this.wait = parent ? 1.5 : 0
     this.root = source.clone(true); this.root.scale.setScalar(SIZE)
     const light = new THREE.MeshBasicMaterial({ color: colour, toneMapped: false })
     this.root.traverse((o) => { if (o.isMesh && o.material.name === 'glow') o.material = light })
@@ -35,16 +35,19 @@ export class Bot {
     const pool = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ ...additive, opacity: 0.45 }))
     edge.position.y = 0.03; pool.position.y = 0.025; this.ring.add(edge, pool); this.edge = edge
     this.thrust = new THREE.Sprite(new THREE.SpriteMaterial({ ...additive, opacity: 0.8 })); this.thrust.scale.set(0.34, 0.34, 1)
-    this.sparks = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPARKS * 3), 3)), new THREE.PointsMaterial({ color: colour, map: glowMap(), size: 0.13, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }))
+    this.sparks = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPARKS * 3), 3)), new THREE.PointsMaterial({ color: colour, map: glowMap(), size: 0.09, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }))
     this.sparks.frustumCulled = false
     this.scan = new THREE.Mesh(new THREE.PlaneGeometry(WIDE, 0.18), new THREE.MeshBasicMaterial({ ...additive, map: null, opacity: 0.16 }))
     this.tag = Object.assign(document.createElement('div'), { className: 'tag' })
     this.tag.style.setProperty('--c', colour)
     this.tag.append(document.createElement('b'), document.createElement('span'))
     document.getElementById('tags').append(this.tag)
-    scene.add(this.root, this.ring, this.thrust, this.sparks, this.scan)
+    this.tether = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(33 * 3), 3)), new THREE.LineBasicMaterial({ ...additive, map: null, opacity: 0.55 }))
+    this.bead = new THREE.Sprite(new THREE.SpriteMaterial({ ...additive })); this.bead.scale.set(0.3, 0.3, 1)
+    this.tether.frustumCulled = false
+    scene.add(this.root, this.ring, this.thrust, this.sparks, this.scan, this.tether, this.bead)
     this.scene = scene
-    this.root.position.copy(start).setY(7)
+    this.root.position.copy(start); if (!parent) this.root.position.y = 7
     this.from = this.root.position.clone(); this.goal = start.clone(); this.u = 1; this.span = 1
     this.state = 'think'; this.file = null; this.t = Math.random() * 9; this.yaw = 0; this.leaving = 0
   }
@@ -56,15 +59,25 @@ export class Bot {
   }
   // where to be: beside the line being worked on, past the right edge, so the code is never covered
   aim(world) {
+    if (this.wait > 0) { const p = this.parent.root.position; this.go(new THREE.Vector3(p.x - 1.5, p.y + 0.5, p.z + 0.5)); return }
     const f = this.file
-    if (!f) return
+    if (!f) { // nothing to do yet: a helper waits beside its sender, each on its own side
+      if (this.parent) { const p = this.parent.goal, side = this.slot % 2 ? 1 : -1; this.go(new THREE.Vector3(p.x + side * (1.2 + Math.floor(this.slot / 2) * 0.9), p.y + 0.4, p.z + 0.5)) }
+      return
+    }
     const line = f.typing?.line ?? (this.state === 'read' ? f.top + 12 : f.top + 6)
     const y = f.typing || this.state === 'write' || this.state === 'read' ? world.at(f, line).y - 0.75 : 0.35
     this.go(new THREE.Vector3(f.node.position.x + WIDE / 2 + 0.5, Math.max(0.2, Math.min(y + 0.25, heightOf(48) - 0.8)), f.node.position.z + 0.34))
   }
   update(dt, world) {
     this.t += dt
-    if (this.leaving) { this.leaving += dt; this.root.position.y += dt * (2 + this.leaving * 6) }
+    this.born = Math.min(1, this.born + dt * 1.6); this.wait -= dt
+    let size = SIZE * (this.born < 1 ? Math.max(0.01, 1 + 2.7 * (this.born - 1) ** 3 + 1.7 * (this.born - 1) ** 2) : 1) * (this.parent ? 0.82 : 1)
+    if (this.leaving && this.parent && !this.parent.gone) { // a helper goes back into whoever sent it
+      this.leaving += dt
+      const home = this.parent.root.position.clone(); home.y += 0.6
+      this.root.position.lerp(home, 1 - Math.exp(-dt * 5)); size *= Math.max(0.05, 1 - this.leaving / 1.4)
+    } else if (this.leaving) { this.leaving += dt; this.root.position.y += dt * (2 + this.leaving * 6) }
     else {
       this.aim(world)
       this.u = Math.min(1, this.u + dt / this.span)
@@ -76,7 +89,9 @@ export class Bot {
     this.root.position.y += Math.sin(this.t * 2.1) * 0.0022
     const to = moving ? Math.atan2(this.goal.x - this.from.x, this.goal.z - this.from.z) : writing || this.state === 'read' ? -0.85 : 0
     this.yaw += Math.atan2(Math.sin(to - this.yaw), Math.cos(to - this.yaw)) * (1 - Math.exp(-dt * 7))
-    this.root.rotation.set(moving ? 0.22 : 0, this.yaw, 0, 'YXZ')
+    this.spin = Math.max(0, this.spin - dt)
+    this.root.scale.setScalar(size)
+    this.root.rotation.set(moving ? 0.22 : 0, this.yaw + (this.spin > 0 ? (1 - this.spin) ** 2 * Math.PI * 4 : 0), 0, 'YXZ')
     this.head.rotation.set(writing ? 0.05 + Math.sin(this.t * 3.3) * 0.04 : Math.sin(this.t * 0.7) * 0.05, writing ? Math.sin(this.t * 1.7) * 0.12 : Math.sin(this.t * 0.43) * 0.25, this.state === 'think' ? Math.sin(this.t * 0.9) * 0.09 : 0)
     this.hands.forEach((h, i) => {
       h.position.copy(this.rest[i])
@@ -87,6 +102,15 @@ export class Bot {
     this.ring.position.set(p.x, 0, p.z); this.edge.scale.setScalar(1 + Math.sin(this.t * 3) * 0.04); this.edge.material.opacity = this.state === 'done' ? 0.35 : 1
     this.thrust.position.set(p.x, p.y + 0.05, p.z)
 
+    const tied = !!this.parent && !this.parent.gone && !this.leaving
+    this.tether.visible = this.bead.visible = tied
+    if (tied) {
+      const a = this.parent.root.position, t = this.tether.geometry.attributes.position, lift = 1 + a.distanceTo(p) * 0.12
+      for (let i = 0; i <= 32; i++) { const u = i / 32; t.setXYZ(i, a.x + (p.x - a.x) * u, a.y + 0.55 + (p.y - a.y) * u + Math.sin(u * Math.PI) * lift, a.z + (p.z - a.z) * u) }
+      t.needsUpdate = true
+      const k = Math.floor(((this.t * 0.7) % 1) * 32)
+      this.bead.position.fromBufferAttribute(t, k)
+    }
     this.sparks.visible = writing
     if (writing) {
       const f = this.file, line = f.typing.line, end = world.at(f, line, Math.min(f.typing.shown(line), 80))
@@ -101,7 +125,7 @@ export class Bot {
     if (this.scan.visible) { const f = this.file, top = heightOf(world.rows(f)) - 0.4; this.scan.position.set(f.node.position.x, top - ((this.t * 0.55) % 1) * (top - 0.3), f.node.position.z + 0.03) }
   }
   dispose() {
-    for (const o of [this.root, this.ring, this.thrust, this.sparks, this.scan]) this.scene.remove(o)
+    for (const o of [this.root, this.ring, this.thrust, this.sparks, this.scan, this.tether, this.bead]) this.scene.remove(o)
     this.tag.remove()
   }
 }

@@ -37,19 +37,20 @@ function header(g, w, px, file, accent, size) {
 }
 
 // view: { top: first line shown, rows: how many, shown(i): characters typed so far, mark(i): 0..1 freshness, gone: line, cursor: line }
-export function sharp(canvas, file, accent, view) {
+// rows: [first, last] to repaint just those, leaving the rest of the page as it was
+export function sharp(canvas, file, accent, view, rows = null) {
   const g = canvas.getContext('2d'), w = canvas.width, h = canvas.height, lh = LINE * PPU
   g.letterSpacing = '0.01px' // any spacing at all turns ligatures off, so => stays =>
-  g.fillStyle = '#0c1220'; g.fillRect(0, 0, w, h)
-  header(g, w, PPU, file, accent, 50)
+  if (!rows) { g.fillStyle = '#0c1220'; g.fillRect(0, 0, w, h); header(g, w, PPU, file, accent, 50) }
   const cw = (w - GUTTER - 0.1 * PPU) / COLS
   g.font = '600 10px "JetBrains Mono", Consolas, monospace'
   const font = `600 ${(cw / (g.measureText('0').width / 10)).toFixed(2)}px "JetBrains Mono", Consolas, monospace`
   g.textBaseline = 'middle'
-  for (let r = 0; r < view.rows; r++) {
+  for (let r = rows ? rows[0] : 0; r <= (rows ? rows[1] : view.rows - 1); r++) {
     const i = view.top + r
     if (i >= file.lines.length) break
     const y = HEAD * PPU + r * lh, mid = y + lh / 2 + 1, fresh = view.mark(i)
+    if (rows) { g.fillStyle = '#0c1220'; g.fillRect(0, y, w, lh) }
     if (fresh > 0) {
       g.fillStyle = `rgba(52, 211, 153, ${0.2 * fresh})`; g.fillRect(0, y, w, lh)
       g.fillStyle = `rgba(52, 211, 153, ${fresh})`; g.fillRect(0, y, 6, lh)

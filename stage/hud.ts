@@ -26,7 +26,16 @@ export function hud(on) {
     const r = map.getBoundingClientRect()
     on.at((e.clientX - r.left) / r.width * map.width / box.k + box.x, (e.clientY - r.top) / r.height * map.height / box.k + box.z)
   })
+  let said = 0
+  let marks = []
+  const clearMarks = () => { for (const k of marks) k.node.remove(); marks = [] }
   return {
+    // names pinned over files for a few seconds
+    mark(list, colour, seconds) {
+      clearMarks()
+      marks = list.map(({ at, text }) => { const node = Object.assign(document.createElement('div'), { className: 'mark', textContent: text }); node.style.setProperty('--c', colour); $('tags').append(node); return { at, node, until: performance.now() + seconds * 1000 } })
+    },
+    say(text, colour) { const n = $('say'); n.textContent = text; n.style.setProperty('--c', colour); n.classList.add('on'); clearTimeout(said); said = setTimeout(() => n.classList.remove('on'), 3200) },
     title(name) { $('name').textContent = name; document.title = `${name} · stage`; stale = true },
     tree() { stale = true },
     lost(v) { $('lost').hidden = !v },
@@ -48,8 +57,19 @@ export function hud(on) {
       }
       for (const [k, n] of signs) if (!world.districts.has(k)) { n.remove(); signs.delete(k) }
       const list = $('agents').getBoundingClientRect()
+      if (marks[0] && performance.now() > marks[0].until) clearMarks()
+      const pinned = []
+      for (const k of marks) {
+        V.copy(k.at).project(eye)
+        const x = (V.x * 0.5 + 0.5) * innerWidth
+        let y = (-V.y * 0.5 + 0.5) * innerHeight
+        for (const o of pinned) if (Math.abs(o.x - x) < 90 && Math.abs(o.y - y) < 26) y = o.y - 27
+        pinned.push({ x, y })
+        k.node.style.opacity = V.z < 1 && Math.abs(V.x) < 1.05 && Math.abs(V.y) < 1.05 ? 1 : 0
+        k.node.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`
+      }
       // labels follow their robot every frame, and move up rather than cover one another
-      const taken = []
+      const taken = pinned.map((o) => ({ x: o.x, y: o.y, half: 60, tall: 24 }))
       for (const a of agents.values()) {
         const t = a.bot.tag
         V.copy(a.bot.root.position); V.y += 1.55; V.project(eye)

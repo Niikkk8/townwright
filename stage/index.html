@@ -13,11 +13,14 @@ kbd{font:600 11px "JetBrains Mono",monospace;border:1px solid currentColor;borde
 .tag b{display:flex;align-items:center;gap:7px;font-size:15px}.tag b::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c)}.tag span{display:block;font:600 12px "JetBrains Mono",monospace;color:#aab7d1;margin-top:2px}
 .sign{position:absolute;left:0;top:0;font:700 17px/1 "Familjen Grotesk",system-ui,sans-serif;white-space:nowrap;text-shadow:0 1px 8px #000;transition:opacity .2s}
 #tip{position:fixed;left:0;top:0;z-index:3;background:#0b111ff2;border:1px solid #ffffff2b;border-radius:7px;padding:5px 10px;font:600 12px "JetBrains Mono",monospace;white-space:pre;pointer-events:none}#tip[hidden]{display:none}
+#say{position:fixed;left:50%;bottom:92px;transform:translate(-50%,8px);z-index:2;background:#0b111ff2;border:1px solid var(--c);border-radius:12px;padding:11px 20px;font-size:clamp(17px,1.7vw,26px);font-weight:700;white-space:nowrap;box-shadow:0 0 34px -10px var(--c);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s}#say.on{opacity:1;transform:translate(-50%,0)}
+.mark{position:absolute;left:0;top:0;background:#0b111fee;border:1px solid var(--c);border-radius:6px;padding:3px 9px;font:600 13px "JetBrains Mono",monospace;white-space:pre}
+#vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(120% 95% at 50% 45%,transparent 55%,#02040acc 100%)}
 #lost{left:50%;top:22px;transform:translateX(-50%);padding:10px 16px;border-color:#fb7185}#lost[hidden]{display:none}
 @media(max-width:1100px){#mapbox,#keys p{display:none}}@media(max-width:700px){#agents{top:auto;bottom:80px;left:12px;right:12px;max-width:none}#head{left:12px;top:12px}#keys{left:12px;right:12px;bottom:12px;justify-content:center}kbd{display:none}}
-</style></head><body><canvas id="view" tabindex="0" aria-label="Your files as panels of code, with your agents working on them"></canvas><div id="tags"></div><div id="tip" hidden></div>
+</style></head><body><canvas id="view" tabindex="0" aria-label="Your files as panels of code, with your agents working on them"></canvas><div id="vignette"></div><div id="tags"></div><div id="tip" hidden></div><div id="say" role="status"></div>
 <div id="head" class="card"><h1 id="name">Loading</h1><p id="count"></p><p id="where"></p></div><div id="agents" class="card"></div>
-<div id="keys" class="card"><button data-mode="follow" aria-pressed="false">Follow<kbd>F</kbd></button><button data-mode="overview" aria-pressed="true">Overview<kbd>M</kbd></button><p><kbd>W A S D</kbd> walk <kbd>Tab</kbd> next agent. Click a file to read it.</p></div>
+<div id="keys" class="card"><button data-mode="follow" aria-pressed="false">Follow<kbd>F</kbd></button><button data-mode="overview" aria-pressed="true">Overview<kbd>M</kbd></button><button id="sound" aria-pressed="false">Sound</button><p><kbd>W A S D</kbd> walk <kbd>Tab</kbd> next agent. Click a file to read it.</p></div>
 <div id="mapbox" class="card"><canvas id="map" width="460" height="300" aria-label="Map. Click to go there."></canvas></div>
 <div id="lost" class="card" hidden>The local server stopped. Start it again and this page reconnects.</div>
 <script src="/stage.js"></script>
