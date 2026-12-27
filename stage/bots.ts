@@ -27,6 +27,7 @@ export class Bot {
     const light = new THREE.MeshBasicMaterial({ color: colour, toneMapped: false })
     this.root.traverse((o) => { if (o.isMesh && o.material.name === 'glow') o.material = light })
     const part = (n) => this.root.getObjectByName(n)
+    this.eyes = this.root.getObjectsByProperty('isMesh', true).filter((o) => o.name.startsWith('eye'))
     this.head = part('head'); this.hands = [part('hand_l'), part('hand_r')]
     this.rest = this.hands.map((h) => h.position.clone())
     const additive = { map: glowMap(), color: colour, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }
@@ -70,8 +71,11 @@ export class Bot {
     const p = world.at(f, line), busy = f.typing || this.state === 'write' || this.state === 'read'
     this.go(new THREE.Vector3(f.node.position.x + WIDE / 2 + 0.55, busy ? Math.max(0.2, p.y - 0.5) : 0.35, p.z + 0.35))
   }
-  update(dt, world) {
-    this.t += dt
+  update(dt, world, camera) {
+    this.t += dt; this.age = (this.age ?? 0) + dt
+    // blinking, and narrowing to read
+    const shut = this.t % 3.7 < 0.13 || (this.t % 11.3 > 0.3 && this.t % 11.3 < 0.42)
+    for (const e of this.eyes) e.scale.y = shut ? 0.12 : this.state === 'read' ? 0.55 : this.state === 'done' ? 0.3 : 1
     // running a command: a sweep goes out from it, again and again
     if (this.state === 'run' && !this.leaving && (this.ping = (this.ping ?? 0) - dt) <= 0) { this.ping = 0.75; this.sweep?.(this.root.position, this.colour) }
     this.born = Math.min(1, this.born + dt * 1.6); this.wait -= dt
@@ -96,11 +100,17 @@ export class Bot {
     this.root.scale.setScalar(size)
     this.root.rotation.set(moving ? 0.22 : 0, this.yaw + (this.spin > 0 ? (1 - this.spin) ** 2 * Math.PI * 4 : 0), 0, 'YXZ')
     this.head.rotation.set(writing ? 0.05 + Math.sin(this.t * 3.3) * 0.04 : Math.sin(this.t * 0.7) * 0.05, writing ? Math.sin(this.t * 1.7) * 0.12 : Math.sin(this.t * 0.43) * 0.25, this.state === 'think' ? Math.sin(this.t * 0.9) * 0.09 : 0)
+    // now and then, with nothing in hand, it looks at you
+    if (camera && !writing && !moving && this.t % 9 < 3.5) { const d = camera.position.clone().sub(this.root.position); this.head.rotation.y = Math.max(-1.1, Math.min(1.1, Math.atan2(d.x, d.z) - this.yaw)) }
     this.hands.forEach((h, i) => {
       h.position.copy(this.rest[i])
       if (writing) { h.position.z += 0.16 + Math.sin(this.t * 19 + i * Math.PI) * 0.05; h.position.y += 0.07 + Math.abs(Math.sin(this.t * 19 + i * 1.9)) * 0.06 }
       else h.position.y += Math.sin(this.t * 2.1 + i * 1.6) * 0.018
     })
+    // a wave on arriving, both arms up and a hop when it is done
+    if (this.age > 0.5 && this.age < 2.4) { this.hands[1].position.y += 0.3; this.hands[1].position.x -= 0.06 + Math.sin(this.t * 14) * 0.09 }
+    if (this.spin > 0) for (const h of this.hands) h.position.y += 0.34
+    this.root.position.y += this.spin > 0 ? Math.abs(Math.sin(this.spin * Math.PI * 3)) * 0.02 : 0
     const p = this.root.position
     this.ring.position.set(p.x, 0, p.z); this.edge.scale.setScalar(1 + Math.sin(this.t * 3) * 0.04); this.edge.material.opacity = this.state === 'done' ? 0.35 : 1
     this.thrust.position.set(p.x, p.y + 0.05, p.z)

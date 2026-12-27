@@ -20,3 +20,11 @@ test('every line belongs to exactly one block', () => {
 test('no file becomes a tower of hundreds', () => {
   assert.ok(blocks('a.js', Array.from({ length: 200 }, (_, i) => `function f${i}() {}`)).length <= 22)
 })
+
+test('imports are followed by relative path and by the source root alias', async () => {
+  const { graph } = await import('../stage/links.ts')
+  const files = new Map([['apps/web/src/app/page.tsx', ["import { db } from '@/lib/db'", "import x from './x'"]], ['apps/web/src/lib/db.ts', ['']], ['apps/web/src/app/x.ts', ['']]].map(([path, lines]) => [path, { path, lines }]))
+  const users = graph(files)
+  assert.deepEqual([...users.get('apps/web/src/lib/db.ts')], ['apps/web/src/app/page.tsx'])
+  assert.deepEqual([...users.get('apps/web/src/app/x.ts')], ['apps/web/src/app/page.tsx'])
+})

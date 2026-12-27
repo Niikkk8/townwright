@@ -1,0 +1,166 @@
+// What moves when nobody is doing anything: the sky, the ground, the traffic between files and the small workers.
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { dot } from './fx.ts'
+
+const SKY = `
+uniform float t; varying vec3 d;
+float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p){ return n(p) * .55 + n(p * 2.1) * .3 + n(p * 4.3) * .15; }
+void main(){
+  vec3 v = normalize(d); float up = v.y, a = atan(v.x, v.z);
+  vec3 c = mix(vec3(.10, .09, .22), vec3(.018, .027, .06), smoothstep(-.02, .45, up));
+  c += vec3(.20, .10, .34) * pow(max(0., 1. - abs(up - .02) * 7.), 3.);
+  // two curtains of light, drifting
+  for (int i = 0; i < 2; i++) {
+    float k = float(i), wave = up - (.16 + k * .13) - .07 * sin(a * (2. + k) + t * (.11 + k * .05)) - .09 * (fbm(vec2(a * 3. + t * .04, k * 9.)) - .5);
+    float fold = fbm(vec2(a * 14. - t * (.18 + k * .1), up * 3.));
+    c += mix(vec3(.05, .55, .42), vec3(.30, .20, .75), k) * exp(-wave * wave * 260.) * smoothstep(.3, .85, fold) * .55;
+  }
+  vec2 g = vec2(a * 130., up * 190.); vec2 cell = floor(g); float star = h(cell);
+  c += vec3(.75, .82, 1.) * step(.992, star) * smoothstep(.45, .0, length(fract(g) - .5)) * (.5 + .5 * sin(t * 2. + star * 90.)) * smoothstep(.02, .2, up);
+  gl_FragColor = vec4(c, 1.);
+}`
+const GROUND = `
+uniform float t; uniform vec4 from[6]; uniform vec3 tint[6]; varying vec3 w;
+float line(vec2 p, float every){ vec2 q = abs(fract(p / every - .5) - .5) / fwidth(p / every); return 1. - min(min(q.x, q.y), 1.); }
+void main(){
+  float far = length(w.xz - cameraPosition.xz);
+  vec3 c = vec3(.026, .042, .082);
+  float g = line(w.xz, 1.5) * .35 + line(w.xz, 12.);
+  c += vec3(.05, .085, .17) * g * smoothstep(120., 20., far);
+  // a slow sweep across the whole floor
+  float sweep = fract((w.x + w.z * .5) / 90. - t * .06);
+  c += vec3(.08, .16, .32) * pow(sweep, 24.) * (.25 + g);
+  // rings going out from whoever is working
+  for (int i = 0; i < 6; i++) {
+    if (from[i].w <= 0.) continue;
+    float r = length(w.xz - from[i].xz), k = fract(r / 9. - t * .45);
+    c += tint[i] * pow(k, 14.) * smoothstep(17., 2., r) * (.10 + g * .7) * from[i].w;
+  }
+  gl_FragColor = vec4(mix(c, vec3(.07, .065, .16), smoothstep(70., 210., far)), 1.);
+}`
+
+export function sky(scene) {
+  const uniforms = { t: { value: 0 } }
+  const m = new THREE.Mesh(new THREE.SphereGeometry(400, 48, 24), new THREE.ShaderMaterial({ uniforms, side: THREE.BackSide, depthWrite: false, fog: false, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: SKY }))
+  m.renderOrder = -10; m.frustumCulled = false; scene.add(m)
+  return { update(t, eye) { uniforms.t.value = t; m.position.copy(eye.position) } }
+}
+export function ground(scene) {
+  const uniforms = { t: { value: 0 }, from: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, tint: { value: Array.from({ length: 6 }, () => new THREE.Color()) } }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(700, 700).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms, depthWrite: false, vertexShader: 'varying vec3 w; void main(){ vec4 p = modelMatrix * vec4(position, 1.); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }', fragmentShader: GROUND }))
+  m.position.y = -0.02; m.renderOrder = -4; scene.add(m)
+  return {
+    update(t, agents) {
+      uniforms.t.value = t
+      let i = 0
+      for (const a of agents.values()) { if (i > 5) break; const p = a.bot.root.position; uniforms.from.value[i].set(p.x, 0, p.z, a.gone ? 0 : a.state === 'done' ? 0.3 : 1); uniforms.tint.value[i].set(a.colour); i++ }
+      for (; i < 6; i++) uniforms.from.value[i].w = 0
+    },
+  }
+}
+
+// lights running along the imports: from the file being used to the one using it
+const MOST = 340, TAIL = 6
+export class Traffic {
+  constructor(scene) {
+    this.p = new Float32Array(MOST * TAIL * 3); this.c = new Float32Array(MOST * TAIL * 3)
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(this.p, 3)).setAttribute('color', new THREE.BufferAttribute(this.c, 3))
+    this.points = new THREE.Points(g, new THREE.ShaderMaterial({
+      vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      vertexShader: 'varying vec3 c; void main(){ c = color; vec4 m = modelViewMatrix * vec4(position, 1.); gl_PointSize = clamp(520. / -m.z, 7., 22.) * (.45 + .55 * max(c.r, max(c.g, c.b))); gl_Position = projectionMatrix * m; }',
+      fragmentShader: 'varying vec3 c; void main(){ float r = length(gl_PointCoord - .5) * 2.; float a = smoothstep(1., .0, r); gl_FragColor = vec4(c * 1.35 + vec3(.5) * smoothstep(.35, 0., r) * max(c.r, max(c.g, c.b)), a); }',
+    }))
+    this.points.frustumCulled = false; scene.add(this.points)
+    this.cars = []; this.seen = null; this.t = 0
+  }
+  update(dt, links) {
+    this.t += dt
+    if (this.seen !== links.curves) {
+      this.seen = links.curves
+      const n = links.curves.length, count = n ? Math.min(MOST, Math.max(n, 60)) : 0
+      this.cars = Array.from({ length: count }, (_, i) => ({ road: links.curves[i % n], phase: Math.random(), speed: 2.5 + Math.random() * 3 }))
+      this.c.fill(0)
+      this.cars.forEach((car, i) => { for (let k = 0; k < TAIL; k++) { const f = 1 - k / TAIL; this.c.set([car.road.colour.r * f, car.road.colour.g * f, car.road.colour.b * f], (i * TAIL + k) * 3) } })
+      this.points.geometry.attributes.color.needsUpdate = true
+      this.points.geometry.setDrawRange(0, count * TAIL)
+    }
+    const at = new THREE.Vector3()
+    this.cars.forEach((car, i) => {
+      const u = (car.phase + (this.t * car.speed) / car.road.long) % 1
+      for (let k = 0; k < TAIL; k++) { car.road.curve.getPoint(Math.max(0, u - (k * 0.2) / car.road.long), at); this.p.set([at.x, at.y, at.z], (i * TAIL + k) * 3) }
+    })
+    this.points.geometry.attributes.position.needsUpdate = true
+  }
+}
+
+// small workers: each keeps to its own folder, flies to a floor, welds a while, moves on
+const paint = (g, colour) => { const c = new THREE.Color(colour), a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < g.attributes.position.count; i++) c.toArray(a, i * 3); return g.setAttribute('color', new THREE.BufferAttribute(a, 3)) }
+const WORKERS = 80, SPARK = 7
+export class Workers {
+  constructor(scene) {
+    const body = mergeGeometries([
+      paint(new THREE.SphereGeometry(0.19, 16, 12).scale(1, 0.86, 1), '#d5dae6'),
+      paint(new THREE.SphereGeometry(0.135, 14, 10).scale(1.05, 0.75, 0.6).translate(0, 0.01, 0.125), '#0a0d16'),
+      paint(new THREE.TorusGeometry(0.25, 0.026, 6, 24).rotateX(Math.PI / 2).translate(0, -0.02, 0), '#4a5270'),
+      paint(new THREE.CylinderGeometry(0.012, 0.012, 0.17, 6).translate(0, 0.23, 0), '#8a93ad'),
+    ])
+    const eyes = mergeGeometries([new THREE.SphereGeometry(0.03, 8, 8).translate(-0.055, 0.015, 0.21), new THREE.SphereGeometry(0.03, 8, 8).translate(0.055, 0.015, 0.21), new THREE.SphereGeometry(0.038, 8, 8).translate(0, 0.33, 0)])
+    this.bodies = new THREE.InstancedMesh(body, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.4 }), WORKERS)
+    this.eyes = new THREE.InstancedMesh(eyes, new THREE.MeshBasicMaterial({ toneMapped: false }), WORKERS)
+    this.p = new Float32Array(WORKERS * SPARK * 3); this.c = new Float32Array(WORKERS * SPARK * 3)
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(this.p, 3)).setAttribute('color', new THREE.BufferAttribute(this.c, 3))
+    this.sparks = new THREE.Points(g, new THREE.PointsMaterial({ map: dot(), size: 0.13, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }))
+    for (const o of [this.bodies, this.eyes, this.sparks]) { o.frustumCulled = false; scene.add(o) }
+    this.list = []; this.t = 0
+  }
+  staff(world) {
+    this.world = world
+    const all = [...world.districts.values()], total = world.files.size || 1
+    this.list = []
+    for (const d of all) {
+      const n = Math.max(1, Math.round((d.files.length / total) * Math.min(WORKERS - all.length, total * 0.7)))
+      for (let i = 0; i < n && this.list.length < WORKERS; i++) this.list.push({ d, at: new THREE.Vector3(d.x + Math.random() * d.w, 3 + Math.random() * 5, d.z + Math.random() * d.d), from: new THREE.Vector3(), to: new THREE.Vector3(), u: 1, span: 1, work: Math.random() * 2, yaw: 0, phase: Math.random() * 9 })
+    }
+    this.bodies.count = this.eyes.count = this.list.length
+    this.c.fill(0)
+    this.list.forEach((w, i) => this.eyes.setColorAt(i, new THREE.Color(w.d.accent)))
+    if (this.eyes.instanceColor) this.eyes.instanceColor.needsUpdate = true
+    this.sparks.geometry.setDrawRange(0, this.list.length * SPARK)
+  }
+  errand(w) {
+    const f = w.d.files[Math.floor(Math.random() * w.d.files.length)]
+    if (!f?.tower || !this.world.files.has(f.path)) { w.work = 1; return }
+    const q = f.tower.floors[Math.floor(Math.random() * f.tower.floors.length)]
+    w.from.copy(w.at); w.to.set(f.node.position.x + (Math.random() - 0.5) * q.w * 0.9, (q.y + q.h * Math.random()) * f.node.scale.y + 0.15, f.node.position.z + 0.55)
+    w.u = 0; w.span = 0.6 + w.from.distanceTo(w.to) / 5; w.work = 1.2 + Math.random() * 3
+  }
+  update(dt) {
+    this.t += dt
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(1.6, 1.6, 1.6), P = new THREE.Vector3()
+    this.list.forEach((w, i) => {
+      let welding = false, lean = 0, yaw = Math.PI
+      if (w.u < 1) {
+        w.u = Math.min(1, w.u + dt / w.span)
+        const e = w.u * w.u * (3 - 2 * w.u)
+        w.at.lerpVectors(w.from, w.to, e).y += Math.sin(e * Math.PI) * Math.min(2.5, w.from.distanceTo(w.to) * 0.18)
+        yaw = Math.atan2(w.to.x - w.from.x, w.to.z - w.from.z); lean = 0.3 * Math.sin(w.u * Math.PI)
+      } else { welding = w.span > 0 && w.work > 0.4; if ((w.work -= dt) <= 0) this.errand(w) }
+      w.yaw += Math.atan2(Math.sin(yaw - w.yaw), Math.cos(yaw - w.yaw)) * Math.min(1, dt * 6)
+      P.copy(w.at).y += Math.sin(this.t * 3 + w.phase) * 0.05
+      M.compose(P, Q.setFromEuler(E.set(lean, w.yaw, Math.sin(this.t * 2 + w.phase) * 0.06, 'YXZ')), S)
+      this.bodies.setMatrixAt(i, M); this.eyes.setMatrixAt(i, M)
+      const on = welding && Math.sin(this.t * 5 + w.phase * 3) > -0.2
+      for (let k = 0; k < SPARK; k++) {
+        const life = (this.t * 2.3 + k / SPARK + w.phase) % 1, a = k * 2.4 + Math.floor(this.t * 2.3 + k / SPARK + w.phase) * 1.7, n = (i * SPARK + k) * 3
+        this.p[n] = P.x + Math.cos(a) * life * 0.34; this.p[n + 1] = P.y - 0.06 + Math.sin(a) * life * 0.3 - life * life * 0.5; this.p[n + 2] = P.z - 0.4 + Math.sin(a * 2) * 0.05
+        const b = on ? 1 - life : 0
+        this.c[n] = b; this.c[n + 1] = b * 0.78; this.c[n + 2] = b * 0.3
+      }
+    })
+    this.bodies.instanceMatrix.needsUpdate = this.eyes.instanceMatrix.needsUpdate = true
+    this.sparks.geometry.attributes.position.needsUpdate = this.sparks.geometry.attributes.color.needsUpdate = true
+  }
+}

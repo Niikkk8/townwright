@@ -31,7 +31,7 @@ export function plan(lines, list) {
 
 // the solid parts and the faces, as one mesh each however many floors there are
 export function shell(tower, accent) {
-  const solid = [], trim = [], face = []
+  const solid = [], trim = [], face = [], at = [], seed = []
   for (const f of tower.floors) {
     if (f.open || f.hidden) continue
     const tint = colourOf(accent, f.kind)
@@ -40,6 +40,7 @@ export function shell(tower, accent) {
     const p = new THREE.PlaneGeometry(f.w, f.h - 0.02).translate(0, f.y + f.h / 2, 0.006), uv = p.attributes.uv
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (f.w / tower.wide), (f.y + uv.getY(i) * f.h) / tower.top)
     face.push(p)
+    for (let y = f.y + 0.14; y < f.y + f.h - 0.06; y += 0.22) for (let z = -0.22; z > -f.d + 0.12; z -= 0.3) for (const x of [-f.w / 2 - 0.012, f.w / 2 + 0.012]) { at.push(x, y, z); seed.push(Math.abs(Math.sin(x * 91.7 + y * 47.3 + z * 13.1 + f.from)) % 1) }
     const block = (colour, w, h, d, x, y, z = 0.02) => trim.push(paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), colour))
     if (f.hot) { // the agent changed this one: it stays lit
       for (const y of [f.y + 0.02, f.y + f.h - 0.01]) block('#7dffc4', f.w + 0.14, 0.035, 0.05, 0, y, 0.03)
@@ -49,7 +50,8 @@ export function shell(tower, accent) {
     if (f.todo) { block('#d8dded', 0.025, 0.5, 0.025, f.w / 2 + 0.12, f.y + f.h - 0.02); block('#ffb020', 0.3, 0.17, 0.02, f.w / 2 + 0.28, f.y + f.h + 0.14) }
   }
   const join = (list) => (list.length ? mergeGeometries(list) : new THREE.BufferGeometry())
-  const out = { solid: join(solid), trim: join(trim), face: join(face) }
+  const lights = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1))
+  const out = { solid: join(solid), trim: join(trim), face: join(face), lights }
   for (const g of [...solid, ...trim, ...face]) g.dispose()
   return out
 }

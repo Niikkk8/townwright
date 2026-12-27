@@ -7,6 +7,7 @@ import { Camera } from './camera.ts'
 import { hud } from './hud.ts'
 import { Fx } from './fx.ts'
 import { Links } from './links.ts'
+import { Traffic, Workers, ground, sky } from './life.ts'
 import { WIDE } from './screens.ts'
 import { title } from './blocks.ts'
 import { sounds } from './sound.ts'
@@ -18,23 +19,15 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6))
 renderer.toneMapping = THREE.ACESFilmicToneMapping
 const scene = new THREE.Scene()
 scene.background = new THREE.Color('#070b15')
-scene.fog = new THREE.Fog('#070b15', 60, 190)
+scene.fog = new THREE.Fog('#110f26', 60, 190)
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture
 scene.environmentIntensity = 0.55
 const key = new THREE.DirectionalLight('#dbe6ff', 1.6); key.position.set(-4, 9, 7); scene.add(key)
 const rim = new THREE.DirectionalLight('#6d8dff', 1.1); rim.position.set(5, 3, -8); scene.add(rim)
 const eye = new THREE.PerspectiveCamera(42, 1, 0.1, 600)
 
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(600, 600).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#080d19', toneMapped: false }))
-floor.position.y = -0.02; floor.material.depthWrite = false; floor.renderOrder = -4
-const grid = new THREE.GridHelper(600, 400, '#16213a', '#111a2e')
-grid.material.depthWrite = false; grid.renderOrder = -3
-const stars = (() => {
-  const a = new Float32Array(900 * 3)
-  for (let i = 0; i < 900; i++) { const h = Math.random() * Math.PI * 2, up = 0.04 + Math.random() * 0.9, r = 260; a.set([Math.cos(h) * r * Math.sqrt(1 - up * up), up * r, Math.sin(h) * r * Math.sqrt(1 - up * up)], i * 3) }
-  return new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(a, 3)), new THREE.PointsMaterial({ color: '#8fa3c8', size: 1.4, sizeAttenuation: false, transparent: true, opacity: 0.55, fog: false }))
-})()
-scene.add(floor, grid, stars)
+const above_ = sky(scene), floor_ = ground(scene), traffic = new Traffic(scene), workers = new Workers(scene)
+let clock = 0
 
 await Promise.all(['600 24px "JetBrains Mono"', '400 24px "Familjen Grotesk"', '700 24px "Familjen Grotesk"'].map((f) => document.fonts.load(f)))
 const robot = await loadBot()
@@ -198,6 +191,7 @@ function landed(f) {
 
 function town(m) {
   if (world) { scene.remove(world.group); for (const a of agents.values()) a.bot.dispose(); agents.clear(); fx.clear() }
+  workers.seen = null; workers.list = []; workers.bodies.count = workers.eyes.count = 0
   world = new World(scene, renderer, m.name)
   world.typed = landed; world.typingNow = () => sound.key()
   for (const f of m.files) world.add(f.path, f.lines)
@@ -238,9 +232,13 @@ function frame(dt) {
   world.update(dt, eye)
   links.update(world)
   fx.update(dt)
+  clock += dt
+  above_.update(clock, eye); floor_.update(clock, agents); traffic.update(dt, links); workers.update(dt)
+  // the workers start once the buildings are up, and again when the folders change
+  if (world.now > 2.6 && workers.seen !== world.districts.size + ':' + world.files.size) { workers.seen = world.districts.size + ':' + world.files.size; workers.staff(world) }
   for (const [id, a] of agents) {
     // an empty panel for a file that was never written goes away when its agent moves on
-    a.bot.update(dt, world)
+    a.bot.update(dt, world, eye)
     if (a.bot.leaving > 1.4) { a.bot.dispose(); agents.delete(id) }
   }
   for (const f of world.files.values()) if (f.soon && ![...agents.values()].some((a) => a.path === f.path)) world.remove(f.path)

@@ -12,6 +12,12 @@ const box = new THREE.BoxGeometry(1, 1, 1)
 const front = new THREE.PlaneGeometry(1, 1)
 const SOLID = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 })
 const TRIM = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
+const clock = { value: 0 }
+const LIGHTS = new THREE.ShaderMaterial({
+  uniforms: { t: clock }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: 'attribute float seed; uniform float t; varying vec3 c; void main(){ vec4 m = modelViewMatrix * vec4(position, 1.); float on = step(.45, fract(seed * 7.31 + floor(t * (.12 + seed * .3) + seed * 9.) * .37)); c = mix(vec3(1., .78, .42), vec3(.5, .8, 1.), step(.7, fract(seed * 3.7))) * on; gl_PointSize = clamp(170. / -m.z, 1.5, 7.); gl_Position = projectionMatrix * m; }',
+  fragmentShader: 'varying vec3 c; void main(){ if (c.r + c.g + c.b < .1) discard; gl_FragColor = vec4(c, .85); }',
+})
 const BACK = new THREE.MeshStandardMaterial({ color: '#161e30', roughness: 0.5, metalness: 0.4 })
 
 const flat = (map, extra) => new THREE.MeshBasicMaterial({ map, toneMapped: false, ...extra })
@@ -37,12 +43,12 @@ export class World {
     f = { path, lines, soon, folder, accent, name: path.slice(path.lastIndexOf('/') + 1), top: 0, typing: null, marks: new Map(), gone: null, pos: null, dirty: true }
     const node = new THREE.Group()
     const solid = new THREE.Mesh(new THREE.BufferGeometry(), SOLID), trim = new THREE.Mesh(new THREE.BufferGeometry(), TRIM), face = new THREE.Mesh(new THREE.BufferGeometry(), flat(null))
-    const name = sign(f, accent, this.aniso)
+    const name = sign(f, accent, this.aniso), lights = new THREE.Points(new THREE.BufferGeometry(), LIGHTS)
     const open = new THREE.Group(), screen = new THREE.Mesh(front, flat(null)), back = new THREE.Mesh(box, BACK), edge = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: accent, toneMapped: false }))
     open.add(back, screen, edge); open.visible = false
     screen.userData.file = face.userData.file = solid.userData.file = f
-    node.add(solid, trim, face, name, open)
-    Object.assign(f, { node, solid, trim, face, sign: name, open, screen, back, edge, built: false, shown: null, out: 0, grow: 0.01 })
+    node.add(solid, trim, face, lights, name, open)
+    Object.assign(f, { node, solid, trim, face, lights, sign: name, open, screen, back, edge, built: false, shown: null, out: 0, grow: 0.01 })
     this.group.add(node); this.files.set(path, f); this.laid = false
     return f
   }
@@ -56,7 +62,7 @@ export class World {
   }
   mould(f) {
     const g = shell(f.tower, f.accent)
-    for (const k of ['solid', 'trim', 'face']) { f[k].geometry.dispose(); f[k].geometry = g[k] }
+    for (const k of ['solid', 'trim', 'face', 'lights']) { f[k].geometry.dispose(); f[k].geometry = g[k] }
     const up = f.tower.floors.filter((q) => !q.hidden).reduce((m, q) => Math.max(m, q.y + q.h), 0.4)
     f.sign.position.set(0, up + 0.5, -0.4)
   }
@@ -212,7 +218,7 @@ export class World {
     return u < 0.93 && Math.hypot(f.pos.x - ax - dx * u, f.pos.z - 1.2 - az - dz * u) < 4.6
   }
   update(dt, camera) {
-    this.now += dt
+    this.now += dt; clock.value = this.now
     if (!this.laid) this.layout()
     for (const f of this.files.values()) if (!f.built && this.now > (f.rise ?? 0)) this.build(f)
     this.assign(camera)
