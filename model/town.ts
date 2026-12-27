@@ -51,10 +51,10 @@ class Pool {
 // which of a model's own colours a building paints over
 const PAINTS = (name) => name.includes('roof-flat-border') ? { '15,3': TRIM, '13,3': ROOF } : name.includes('awning') && name.startsWith('mod/roof') ? { '13,3': TRIM, '1,2': ACCENT, '9,3': TRIM } : name.startsWith('kit/') ? { all: TRIM } : name.startsWith('mod/') && !name.includes('detail') ? { '15,3': WALL, '11,2': GLASS, '1,2': ACCENT, '13,3': TRIM, '9,3': TRIM, '1,3': ROOF } : {}
 // trees: round ones turn autumn here and there, pines stay dark
-const ROUND = ['tree_default', 'tree_oak', 'tree_default', 'tree_fat'], PINES = ['tree_pineRoundA', 'tree_pineDefaultA']
+const ROUND = ['round-a', 'round-b', 'round-c', 'round-a'], PINES = ['pine-a', 'pine-b']
 const GREENS = [0x6fae52, 0x88bb58, 0x5a9a5e, 0xa3bf55, 0x74b06a], AUTUMN = [0xeba23c, 0xdd7a45, 0xe8b64a, 0xd96a55], DARK = [0x4d8a58, 0x3f7c62, 0x5b8f4e]
 const BARK = 0x8d6246
-const LEAVES = 'vec2 lp = vec2(vP.x + vP.y * .7, vP.z - vP.y * .4); float a = texture2D(nz, lp * .9).b, c = texture2D(nz, lp * 2.6).g, near = 1. - smoothstep(.04, .2, fwidth(vP.x)); rough = .95; if (vM < 1.5) { diffuseColor.rgb *= 1. + ((a - .5) * 1.1 + (c - .5) * .7) * near; relief = (a * .11 + c * .05) * near; } else { relief = c * .02 * near; diffuseColor.rgb *= .85 + .3 * c; }'
+const LEAVES = 'vec3 k = abs(vNw); k *= k; k /= k.x + k.y + k.z; float a = texture2D(nz, vP.yz * .75).b * k.x + texture2D(nz, vP.xz * .75).b * k.y + texture2D(nz, vP.xy * .75).b * k.z, c = texture2D(nz, vP.yz * 2.1).g * k.x + texture2D(nz, vP.xz * 2.1).g * k.y + texture2D(nz, vP.xy * 2.1).g * k.z, near = 1. - smoothstep(.04, .2, fwidth(vP.x)); rough = .95; if (vM < 1.5) { diffuseColor.rgb *= 1. + ((a - .5) * .9 + (c - .5) * .7) * near; relief = (a * .06 + c * .03) * near; } else { relief = c * .02 * near; diffuseColor.rgb *= .85 + .3 * c; }'
 const SWAY = 'float sw = sin(now * 1.25 + iw[3].x * .31 + iw[3].z * .17) + .5 * sin(now * 2.3 + iw[3].x); if (mk > .5) { transformed.x += sw * .02 * position.y; transformed.z += sw * .012 * position.y; } transformed *= step(clear, distance(iw[3].xyz, cameraPosition));'
 // Openings are drawn, not built: a dark back plane shifted by the view angle, so they read as deep.
 const HOLES = `
@@ -304,9 +304,9 @@ export class Town {
     for (const n of P.nodes) if (n.depth < 2) for (let i = 0; i < (n.w + n.d) / 5; i++) { const q = hash(n.dir + 'q' + i), side = q < 0.5, u = hash(n.dir + 'u' + i), x = side ? n.x + (q < 0.25 ? -1.4 : n.w + 1.4) : n.x + u * n.w, z = side ? n.z - u * n.d : n.z - n.d - 1.4; this.bush(x, -0.28, z, 0.5 + q * 0.6) }
   }
   tree(x, y, z, s, big = 0) { // round, or a pine, in the colours of early autumn
-    const q = hash('t' + x.toFixed(2) + z.toFixed(2)), pine = q < 0.2 + big * 0.12, warm = !pine && (q * 31) % 1 < 0.16, name = 'nat/' + (pine ? PINES[(q * 400 | 0) % 2] : ROUND[(q * 300 | 0) % 4] + (warm ? '_fall' : ''))
+    const q = hash('t' + x.toFixed(2) + z.toFixed(2)), pine = q < 0.2 + big * 0.12, warm = !pine && (q * 31) % 1 < 0.16, name = 'tree/' + (pine ? PINES[(q * 400 | 0) % 2] : ROUND[(q * 300 | 0) % 4])
     const leaf = pine ? DARK[(q * 90 | 0) % 3] : warm ? AUTUMN[(q * 400 | 0) % 4] : GREENS[(q * 300 | 0) % 5]
-    const p = this.pool(name, false, { leafsGreen: WALL, leafsDark: WALL, leafsFall: WALL, all: TRIM }, material({ painted: true, begin: SWAY, front: LEAVES })), i = this.take(p)
+    const p = this.pool(name, false, { leafsGreen: WALL, all: TRIM }, material({ painted: true, begin: SWAY, front: LEAVES })), i = this.take(p)
     p.x.iP.array.set([leaf, BARK, 0, 0], i * 4); const o = { x, y, z, s, p, i, k: 1 }; this.plant(o); return o
   }
   plant({ x, y, z, s, k, p, i }) { const size = s * k * 1.55; p.put(i, x, y, z, size, size, size, (x * 7 + z * 3) % 6); p.touch(i, 1) }

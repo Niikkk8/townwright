@@ -1,6 +1,8 @@
 # 3D models
 
-Every model in this folder is by Kenney (https://kenney.nl) and is **CC0 1.0** (public domain,
+The people (`chr/`) and trees (`tree/`) are made by `scripts/models.py`, run in Blender. They are this project's own.
+
+Every other model in this folder is by Kenney (https://kenney.nl) and is **CC0 1.0** (public domain,
 https://creativecommons.org/publicdomain/zero/1.0/). No credit is required; it is given anyway.
 
 Each pack was downloaded on 24 December 2026 from Kenney's own account on OpenGameArt. The licence was read
@@ -20,7 +22,6 @@ palette pictures they point to, are copied here, unchanged.
 | `town/` | Fantasy Town Kit 2.0 | https://opengameart.org/content/fantasy-town-kit | CC0 |
 | `sea/` | Watercraft Kit | https://opengameart.org/content/watercraft-kit | CC0 |
 | `nat/` | Nature Kit 2.1 | https://opengameart.org/content/nature-kit | CC0 |
-| `chr/` | Mini Characters 2.0 | https://opengameart.org/content/mini-characters | CC0 |
 
 `scripts/bake.ts` turns these into the data built into the page. Colours of walls, trim, awnings, roofs and
 foliage are painted by the town; the shapes are not changed.

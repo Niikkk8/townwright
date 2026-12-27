@@ -9,7 +9,7 @@ import { route } from './links.ts'
 import { hash } from './plan.ts'
 const V = new THREE.Vector3(), W = new THREE.Vector3(), Q = new THREE.Quaternion(), M = new THREE.Matrix4(), S = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), FLAT = new THREE.Quaternion(), C = new THREE.Color()
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
-const PEOPLE = ['male-a', 'male-d', 'female-b', 'female-f'].map((n) => 'chr/character-' + n), PERSON = 1.45, B = new THREE.Matrix4()
+const PEOPLE = ['male-a', 'male-d', 'female-b', 'female-f'].map((n) => 'chr/character-' + n), PERSON = 1.3, B = new THREE.Matrix4()
 const inst = (set, g, m, n, layer = 1) => { const i = new THREE.InstancedMesh(g, m, n); i.frustumCulled = false; i.layers.set(layer); set.add(i); return i }
 export class Folk {
   constructor(set, town, spots) {
@@ -44,7 +44,7 @@ export class Folk {
       const hide = cam && cam.distanceToSquared(w.p) < 30, s = hide ? 0 : w.s * grow; Q.setFromAxisAngle(UP, w.yaw); M.compose(V.copy(w.p).setY(w.p.y + 0.05 + hop), Q, S.setScalar(s * PERSON))
       const who = this.cast[w.who], clip = w.go?.cheer > 0 ? 'emote-yes' : still ? 'idle' : 'walk', t = still ? now + w.q * 9 : now * (w.go ? 1.6 : w.v * 0.75) + w.q * 9
       for (const [k, m] of who.parts) m.setMatrixAt(w.nth, B.multiplyMatrices(M, pose(who.name, clip, t, k, B)))
-      V.set(w.p.x + Math.sin(w.yaw) * 0.42 * s, w.p.y + 0.42 * s + hop, w.p.z + Math.cos(w.yaw) * 0.42 * s); M.compose(V, Q, S.setScalar(w.load ? s * 0.6 : 0)); this.box.setMatrixAt(i, M)
+      V.set(w.p.x + Math.sin(w.yaw) * 0.42 * s, w.p.y + 0.42 * s + hop, w.p.z + Math.cos(w.yaw) * 0.42 * s); M.compose(V, Q, S.setScalar(w.load ? s * 0.4 : 0)); this.box.setMatrixAt(i, M)
       M.compose(V.copy(w.p).setY(w.p.y + 0.07), FLAT, S.setScalar(1.1 * s)); this.spots.setMatrixAt(i, M); M.compose(V.setY(w.p.y + 0.09), FLAT, S.setScalar(w.link ? s : 0)); this.lights.setMatrixAt(i, M)
     })
     for (const m of [...this.cast.flatMap((c) => c.parts.map((p) => p[1])), this.box, this.spots, this.lights]) m.instanceMatrix.needsUpdate = true; this.bulb.color.set(0xf6f1e4).lerp(C.set(0xffd28a), uni.night.value)

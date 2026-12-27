@@ -1,15 +1,15 @@
-// The builder: Kenney's worker, standing on a lift made from the factory kit.
+// The builder: a worker in a hard hat (scripts/models.py), standing on a lift made from the factory kit.
 import * as THREE from 'three'
 import { bones, material, piece, pose, solid } from './kit.ts'
 
 // what each builder's overalls are painted: Claude first, then helpers
 export const KITS = ['#e0784f', '#4f86c6', '#57a36b', '#9a78c4']
-const WORKER = 'chr/character-worker', TALL = 0.6, SIZE = 1.45, M = new THREE.Matrix4()
+const WORKER = 'chr/character-worker', TALL = 0.6, SIZE = 1.35, M = new THREE.Matrix4()
 const YELLOW = { '5,3': '#aab4bd', '1,3': '#d99a1c', '7,3': '#353f49', '12,3': '#f0b323', '3,3': '#f0b323', '13,3': '#f0b323' }, DARK = { all: '#353f49' }
 
 export function figure(kit) {
   const root = new THREE.Group(), body = new THREE.Group(); body.scale.setScalar(SIZE); root.add(body)
-  const paint = { '1,1': KITS[kit % KITS.length] }, mat = material({ moving: true })
+  const paint = { vest: KITS[kit % KITS.length], shirt: KITS[kit % KITS.length] }, mat = material({ moving: true })
   const parts = bones(WORKER, paint).map(([k, g]) => { const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; m.castShadow = m.receiveShadow = true; body.add(m); return [k, m] })
   return {
     root,
