@@ -2,54 +2,60 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { dot } from './fx.ts'
+import { LOOK } from './look.ts'
 
 const SKY = `
-uniform float t; varying vec3 d;
+uniform float t, aurora, stars, sun; uniform vec3 low, high, glowc; varying vec3 d;
 float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p){ return n(p) * .55 + n(p * 2.1) * .3 + n(p * 4.3) * .15; }
 void main(){
   vec3 v = normalize(d); float up = v.y, a = atan(v.x, v.z);
-  vec3 c = mix(vec3(.10, .09, .22), vec3(.018, .027, .06), smoothstep(-.02, .45, up));
-  c += vec3(.20, .10, .34) * pow(max(0., 1. - abs(up - .02) * 7.), 3.);
+  vec3 c = mix(low, high, smoothstep(-.02, .45, up));
+  c = mix(c, glowc, pow(max(0., 1. - abs(up - .02) * 7.), 3.));
+  float s = max(0., dot(v, normalize(vec3(-.75, .12, -.65))));
+  c += sun * (vec3(1., .82, .5) * pow(s, 60.) * .7 + vec3(1., .95, .8) * smoothstep(.9990, .9995, s));
   // two curtains of light, drifting
   for (int i = 0; i < 2; i++) {
     float k = float(i), wave = up - (.16 + k * .13) - .07 * sin(a * (2. + k) + t * (.11 + k * .05)) - .09 * (fbm(vec2(a * 3. + t * .04, k * 9.)) - .5);
     float fold = fbm(vec2(a * 14. - t * (.18 + k * .1), up * 3.));
-    c += mix(vec3(.05, .55, .42), vec3(.30, .20, .75), k) * exp(-wave * wave * 260.) * smoothstep(.3, .85, fold) * .55;
+    c += mix(vec3(.05, .55, .42), vec3(.30, .20, .75), k) * exp(-wave * wave * 260.) * smoothstep(.3, .85, fold) * .55 * aurora;
   }
   vec2 g = vec2(a * 130., up * 190.); vec2 cell = floor(g); float star = h(cell);
-  c += vec3(.75, .82, 1.) * step(.992, star) * smoothstep(.45, .0, length(fract(g) - .5)) * (.5 + .5 * sin(t * 2. + star * 90.)) * smoothstep(.02, .2, up);
+  c += vec3(.75, .82, 1.) * step(.992, star) * smoothstep(.45, .0, length(fract(g) - .5)) * (.5 + .5 * sin(t * 2. + star * 90.)) * smoothstep(.02, .2, up) * stars;
   gl_FragColor = vec4(c, 1.);
+  #include <colorspace_fragment>
 }`
 const GROUND = `
-uniform float t; uniform vec4 from[6]; uniform vec3 tint[6]; varying vec3 w;
+uniform float t; uniform vec4 from[6]; uniform vec3 tint[6], base, gridc, sweepc, hazec; varying vec3 w;
 float line(vec2 p, float every){ vec2 q = abs(fract(p / every - .5) - .5) / fwidth(p / every); return 1. - min(min(q.x, q.y), 1.); }
 void main(){
   float far = length(w.xz - cameraPosition.xz);
-  vec3 c = vec3(.026, .042, .082);
+  vec3 c = base;
   float g = line(w.xz, 1.5) * .35 + line(w.xz, 12.);
-  c += vec3(.05, .085, .17) * g * smoothstep(120., 20., far);
+  c = mix(c, gridc, min(1., g) * smoothstep(120., 20., far));
   // a slow sweep across the whole floor
   float sweep = fract((w.x + w.z * .5) / 90. - t * .06);
-  c += vec3(.08, .16, .32) * pow(sweep, 24.) * (.25 + g);
+  c = mix(c, sweepc, pow(sweep, 24.) * min(1., .25 + g) * .8);
   // rings going out from whoever is working
   for (int i = 0; i < 6; i++) {
     if (from[i].w <= 0.) continue;
     float r = length(w.xz - from[i].xz), k = fract(r / 9. - t * .45);
-    c += tint[i] * pow(k, 14.) * smoothstep(17., 2., r) * (.10 + g * .7) * from[i].w;
+    c = mix(c, tint[i], min(1., pow(k, 14.) * smoothstep(17., 2., r) * (.16 + g * .7) * from[i].w));
   }
-  gl_FragColor = vec4(mix(c, vec3(.07, .065, .16), smoothstep(70., 210., far)), 1.);
+  gl_FragColor = vec4(mix(c, hazec, smoothstep(70., 210., far)), 1.);
+  #include <colorspace_fragment>
 }`
 
 export function sky(scene) {
-  const uniforms = { t: { value: 0 } }
+  const col = (h) => ({ value: new THREE.Color(h) }), uniforms = { t: { value: 0 }, low: col(LOOK.sky[0]), high: col(LOOK.sky[1]), glowc: col(LOOK.sky[2]), aurora: { value: LOOK.aurora }, stars: { value: LOOK.stars }, sun: { value: LOOK.sun } }
   const m = new THREE.Mesh(new THREE.SphereGeometry(400, 48, 24), new THREE.ShaderMaterial({ uniforms, side: THREE.BackSide, depthWrite: false, fog: false, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: SKY }))
   m.renderOrder = -10; m.frustumCulled = false; scene.add(m)
   return { update(t, eye) { uniforms.t.value = t; m.position.copy(eye.position) } }
 }
 export function ground(scene) {
-  const uniforms = { t: { value: 0 }, from: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, tint: { value: Array.from({ length: 6 }, () => new THREE.Color()) } }
+  const col = (h) => ({ value: new THREE.Color(h) })
+  const uniforms = { base: col(LOOK.ground[0]), gridc: col(LOOK.ground[1]), sweepc: col(LOOK.ground[2]), hazec: col(LOOK.fog), t: { value: 0 }, from: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, tint: { value: Array.from({ length: 6 }, () => new THREE.Color()) } }
   const m = new THREE.Mesh(new THREE.PlaneGeometry(700, 700).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms, depthWrite: false, vertexShader: 'varying vec3 w; void main(){ vec4 p = modelMatrix * vec4(position, 1.); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }', fragmentShader: GROUND }))
   m.position.y = -0.02; m.renderOrder = -4; scene.add(m)
   return {

@@ -1,16 +1,17 @@
 // The floor, the folders and the files. A file is a slab whose front is its code.
 import * as THREE from 'three'
+import { LOOK } from './look.ts'
 import { blocks, title } from './blocks.ts'
 import { COLS, HEAD, LINE, PPU, WIDE, WIN, heightOf, sharp } from './screens.ts'
 import { BAR, facade, plan, shell, sign } from './tower.ts'
 
-export const ACCENTS = ['#2dd4a7', '#a78bfa', '#60a5fa', '#f472b6', '#fbbf24', '#a3e635', '#fb7185', '#38bdf8']
+export const ACCENTS = LOOK.accents
 const GAP = 1.5, STREET = 7, PAD = 1.8, SHARP = 14, FRESH = 14, FAR = 96, NEAR = 200, OUT = 1.9
 const folderOf = (p) => (p.includes('/') ? p.slice(0, p.indexOf('/')) : '')
 
 const box = new THREE.BoxGeometry(1, 1, 1)
 const front = new THREE.PlaneGeometry(1, 1)
-const SOLID = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 })
+const SOLID = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: LOOK.rough, metalness: LOOK.metal })
 const TRIM = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
 const clock = { value: 0 }
 const LIGHTS = new THREE.ShaderMaterial({
@@ -18,7 +19,7 @@ const LIGHTS = new THREE.ShaderMaterial({
   vertexShader: 'attribute float seed; uniform float t; varying vec3 c; void main(){ vec4 m = modelViewMatrix * vec4(position, 1.); float on = step(.45, fract(seed * 7.31 + floor(t * (.12 + seed * .3) + seed * 9.) * .37)); c = mix(vec3(1., .78, .42), vec3(.5, .8, 1.), step(.7, fract(seed * 3.7))) * on; gl_PointSize = clamp(170. / -m.z, 1.5, 7.); gl_Position = projectionMatrix * m; }',
   fragmentShader: 'varying vec3 c; void main(){ if (c.r + c.g + c.b < .1) discard; gl_FragColor = vec4(c, .85); }',
 })
-const BACK = new THREE.MeshStandardMaterial({ color: '#161e30', roughness: 0.5, metalness: 0.4 })
+const BACK = new THREE.MeshStandardMaterial({ color: LOOK.wall, roughness: LOOK.rough, metalness: LOOK.metal })
 
 const flat = (map, extra) => new THREE.MeshBasicMaterial({ map, toneMapped: false, ...extra })
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.round(w), height: Math.round(h) })
@@ -44,6 +45,7 @@ export class World {
     const node = new THREE.Group()
     const solid = new THREE.Mesh(new THREE.BufferGeometry(), SOLID), trim = new THREE.Mesh(new THREE.BufferGeometry(), TRIM), face = new THREE.Mesh(new THREE.BufferGeometry(), flat(null))
     const name = sign(f, accent, this.aniso), lights = new THREE.Points(new THREE.BufferGeometry(), LIGHTS)
+    solid.castShadow = solid.receiveShadow = trim.castShadow = !!LOOK.shadows; lights.visible = !!LOOK.windows
     const open = new THREE.Group(), screen = new THREE.Mesh(front, flat(null)), back = new THREE.Mesh(box, BACK), edge = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: accent, toneMapped: false }))
     open.add(back, screen, edge); open.visible = false
     screen.userData.file = face.userData.file = solid.userData.file = f
@@ -123,7 +125,7 @@ export class World {
   }
   district(q) {
     const accent = this.accent(q.folder), node = new THREE.Group()
-    const slab = new THREE.Mesh(new THREE.PlaneGeometry(q.w, q.d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(accent).lerp(new THREE.Color('#0a0f1c'), 0.965), toneMapped: false, depthWrite: false }))
+    const slab = new THREE.Mesh(new THREE.PlaneGeometry(q.w, q.d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(accent).lerp(new THREE.Color(LOOK.slab[0]), LOOK.slab[1]), toneMapped: false, depthWrite: false }))
     slab.renderOrder = -2
     slab.position.set(q.x + q.w / 2, 0.004, q.z + q.d / 2)
     const [a, b, c, d] = [q.x, q.x + q.w, q.z, q.z + q.d]

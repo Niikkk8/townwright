@@ -1,5 +1,10 @@
 // The stage: watch your agents write, and read the code while they do.
 import * as THREE from 'three'
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
+import { LOOK } from './look.ts'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { live } from '../web/feed.ts'
 import { Bot, COLOURS, loadBot } from './bots.ts'
@@ -18,13 +23,26 @@ const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true, powerP
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6))
 renderer.toneMapping = THREE.ACESFilmicToneMapping
 const scene = new THREE.Scene()
-scene.background = new THREE.Color('#070b15')
-scene.fog = new THREE.Fog('#110f26', 60, 190)
+scene.background = new THREE.Color(LOOK.fog)
+scene.fog = new THREE.Fog(LOOK.fog, 60, 190)
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture
-scene.environmentIntensity = 0.55
-const key = new THREE.DirectionalLight('#dbe6ff', 1.6); key.position.set(-4, 9, 7); scene.add(key)
+scene.environmentIntensity = LOOK.env
+renderer.toneMappingExposure = LOOK.exposure
+scene.add(new THREE.HemisphereLight(LOOK.hemi[0], LOOK.hemi[1], LOOK.hemi[2]))
+const key = new THREE.DirectionalLight(LOOK.key[0], LOOK.key[1]); key.position.set(...LOOK.key[2]).multiplyScalar(6); scene.add(key)
+if (LOOK.shadows) { // one still sun, one shadow map over the whole floor
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; key.castShadow = true; key.shadow.mapSize.set(4096, 4096); key.shadow.bias = -0.0004
+  Object.assign(key.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 220 })
+  const catcher = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: LOOK.shadows, depthWrite: false }))
+  catcher.position.y = 0.006; catcher.receiveShadow = true; scene.add(catcher)
+}
 const rim = new THREE.DirectionalLight('#6d8dff', 1.1); rim.position.set(5, 3, -8); scene.add(rim)
 const eye = new THREE.PerspectiveCamera(42, 1, 0.1, 600)
+let glow = null
+if (LOOK.bloom) {
+  glow = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType }))
+  glow.addPass(new RenderPass(scene, eye)); glow.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), LOOK.bloom, 0.55, 0.62)); glow.addPass(new OutputPass())
+}
 
 const above_ = sky(scene), floor_ = ground(scene), traffic = new Traffic(scene), workers = new Workers(scene)
 let clock = 0
@@ -223,6 +241,7 @@ function apply(m) {
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false)
   eye.aspect = innerWidth / innerHeight; eye.updateProjectionMatrix()
+  glow?.setPixelRatio(renderer.getPixelRatio()); glow?.setSize(innerWidth, innerHeight)
 }
 addEventListener('resize', resize); resize()
 
@@ -242,7 +261,7 @@ function frame(dt) {
     if (a.bot.leaving > 1.4) { a.bot.dispose(); agents.delete(id) }
   }
   for (const f of world.files.values()) if (f.soon && ![...agents.values()].some((a) => a.path === f.path)) world.remove(f.path)
-  renderer.render(scene, eye)
+  if (glow) glow.render(); else renderer.render(scene, eye)
   ui.update(world, agents, eye, cam)
 }
 

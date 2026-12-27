@@ -1,5 +1,6 @@
 // Code on a canvas. Text is never lit or tone mapped, so it keeps the colours written here.
 import { colourLine, langOf } from '../web/syntax.ts'
+import { LOOK } from './look.ts'
 
 export const COLS = 80 // characters across an opened floor
 export const WIN = 40 // most lines it shows at once
@@ -8,7 +9,7 @@ export const WIDE = 4, LINE = 0.084, HEAD = 0.34, FOOT = 0.14 // sizes of an ope
 export const heightOf = (lines) => HEAD + FOOT + Math.max(4, Math.min(WIN, lines)) * LINE
 
 //          text       comment    string     keyword    number     call       type
-export const INK = ['#dbe3f2', '#6f809c', '#b9e48b', '#c99cff', '#ffa977', '#86b4ff', '#62dccb']
+export const INK = LOOK.ink
 const GUTTER = 0.3 * PPU
 
 export function states(file) { // whether each line starts inside a block comment
@@ -30,7 +31,7 @@ export function fontFor(g, cw) {
 }
 
 // one line of code, its number in the gutter to the left. Returns how many characters were drawn.
-export function code(g, file, i, { x, mid, cw, cols, gutter, shown = 1e9, number = '#4d5b76' }) {
+export function code(g, file, i, { x, mid, cw, cols, gutter, shown = 1e9, number = LOOK.number }) {
   if (i >= file.lines.length) return 0
   g.textAlign = 'right'; g.fillStyle = number; g.fillText(String(i + 1), x - gutter, mid)
   g.textAlign = 'left'
@@ -39,7 +40,7 @@ export function code(g, file, i, { x, mid, cw, cols, gutter, shown = 1e9, number
     if (a >= n) break
     g.fillStyle = INK[c]; g.fillText(full.slice(a, Math.min(b, n)), x + a * cw, mid)
   }
-  if (full.length > cols && shown >= cols) { g.fillStyle = '#4d5b76'; g.fillText('…', x + cols * cw, mid) }
+  if (full.length > cols && shown >= cols) { g.fillStyle = LOOK.number; g.fillText('…', x + cols * cw, mid) }
   return n
 }
 
@@ -49,13 +50,13 @@ export function sharp(canvas, file, accent, view, rows = null) {
   const g = canvas.getContext('2d'), w = canvas.width, lh = LINE * PPU
   g.letterSpacing = '0.01px' // any spacing at all turns ligatures off, so => stays =>
   if (!rows) {
-    g.fillStyle = '#0c1220'; g.fillRect(0, 0, w, canvas.height)
+    g.fillStyle = LOOK.paper; g.fillRect(0, 0, w, canvas.height)
     g.fillStyle = accent; g.fillRect(0, 0, w, 0.03 * PPU)
-    g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#f2f5fb'; g.font = '700 52px "Familjen Grotesk", system-ui'
+    g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = LOOK.title; g.font = '700 52px "Familjen Grotesk", system-ui'
     g.fillText(view.title, 0.11 * PPU, 0.18 * PPU, w * 0.62)
-    g.textAlign = 'right'; g.fillStyle = '#8493b0'; g.font = '400 36px "Familjen Grotesk", system-ui'
+    g.textAlign = 'right'; g.fillStyle = LOOK.dim; g.font = '400 36px "Familjen Grotesk", system-ui'
     g.fillText(view.note, w - 0.11 * PPU, 0.18 * PPU)
-    g.fillStyle = '#ffffff14'; g.fillRect(0, HEAD * PPU - 2, w, 2)
+    g.fillStyle = LOOK.title + '14'; g.fillRect(0, HEAD * PPU - 2, w, 2)
   }
   const cw = (w - GUTTER - 0.1 * PPU) / COLS
   const font = fontFor(g, cw)
@@ -64,14 +65,14 @@ export function sharp(canvas, file, accent, view, rows = null) {
     const i = view.top + r
     if (i >= file.lines.length || r >= view.rows) break
     const y = HEAD * PPU + r * lh, mid = y + lh / 2 + 1, fresh = view.mark(i)
-    if (rows) { g.fillStyle = '#0c1220'; g.fillRect(0, y, w, lh) }
+    if (rows) { g.fillStyle = LOOK.paper; g.fillRect(0, y, w, lh) }
     if (fresh > 0) {
       g.fillStyle = `rgba(52, 211, 153, ${0.2 * fresh})`; g.fillRect(0, y, w, lh)
       g.fillStyle = `rgba(52, 211, 153, ${fresh})`; g.fillRect(0, y, 6, lh)
     }
     if (view.gone === i) { g.fillStyle = '#fb7185'; g.fillRect(0, y - 2, w, 3) }
     g.font = font
-    const n = code(g, file, i, { x: GUTTER, mid, cw, cols: COLS, gutter: 0.08 * PPU, shown: view.shown(i), number: fresh > 0 ? '#8ff0c4' : '#4d5b76' })
+    const n = code(g, file, i, { x: GUTTER, mid, cw, cols: COLS, gutter: 0.08 * PPU, shown: view.shown(i), number: fresh > 0 ? '#2fbf80' : LOOK.number })
     if (view.cursor === i) { g.fillStyle = accent; g.fillRect(GUTTER + n * cw + 2, y + 3, cw * 0.75, lh - 6) }
   }
 }
