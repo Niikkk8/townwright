@@ -11,7 +11,7 @@ import { Sound } from './sound.ts'
 import { Town } from './town.ts'
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search), manual = q.has('manual'), canvas = $('view'), count = (n, w) => `${n.toLocaleString('en')} ${w}${n === 1 ? '' : 's'}`
 await Promise.all(['600 40px "JetBrains Mono"', '600 16px "Familjen Grotesk"'].map((f) => document.fonts.load(f, 'Aa{}')))
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: manual }); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 0.98
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: manual }); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 0.98
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(37, 1, 0.3, 900), light = new Light(renderer, scene), town = new Town(renderer, scene), life = new Life(scene, town), eye = new Cam(cam, town), lens = post(renderer, scene, cam), paint = () => lens.draw(); cam.layers.enable(1); cam.layers.enable(2); light.sun.shadow.camera.layers.enable(2)
 // sea: paler and foaming at the shore, moving ripples further out, the sun caught on their faces
 const SEA = `float sh = max(hmap(2, vP.xz), hmap(1, vP.xz)), nzz = texture2D(nz, vP.xz * .018 + now * vec2(.006, .003)).g, shore = smoothstep(-1., -.1, sh);
