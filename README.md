@@ -31,10 +31,12 @@ Green lines are new. A building's colour comes from its folder. Its shade, shop 
 
 ## The stage
 
-The same repo at `/stage`, built for reading. Files are flat panels of highlighted code with line numbers, one robot per
+The same repo at `/stage`, built for reading. Each file is a building with one floor per function, class or constant, and the floor being edited slides out as
+highlighted code with line numbers. There is one robot per
 agent, and the camera follows whoever is writing while the new lines type themselves in. Subagents split off their
 sender and come back to report, a new file assembles where it will live, each edit draws a line to every file that
-imports the one changed, and a finished session ends on everything it touched. Sound is off until you press it.
+imports the one changed, and a finished session ends on everything it touched. Deleted lines fall off and deleted files collapse. A green lamp marks each function a test
+mentions, an amber flag marks a TODO, and what the agent changed stays outlined. Sound is off until you press it.
 
 `F` follow, `M` overview, `W A S D` walk, `Tab` next agent, click a file to read it, scroll, `Esc` to go back. Export and
 replay are only in the town so far.

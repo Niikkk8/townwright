@@ -1,6 +1,6 @@
 // One camera, four ways of using it: follow an agent, read a file, walk about, see everything.
 import * as THREE from 'three'
-import { WIDE, heightOf } from './screens.ts'
+import { WIDE } from './screens.ts'
 
 const HOLD = 4 // seconds before follow may jump to another agent
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
@@ -17,7 +17,7 @@ export class Camera {
   }
   set(mode, jump = false) {
     this.mode = mode; this.turn = { yaw: 0, pitch: 0, dist: 1 }
-    if (mode !== 'read') this.file = null
+    if (mode !== 'read' && this.file) { this.file.held = false; this.file = null }
     if (mode === 'overview') this.overview()
     this.ui.mode(mode); this.ui.hover(null)
     if (jump) { this.at.copy(this.want.at); this.yaw = this.want.yaw; this.pitch = this.want.pitch; this.dist = this.want.dist }
@@ -41,14 +41,20 @@ export class Camera {
     this.want.at.copy(at); this.want.yaw = yaw; this.want.pitch = pitch; this.want.dist = fit(at)
   }
   // a shot that takes over following for a moment: somewhere to look, and from how far
-  shot(points, seconds, { yaw = 0.3, pitch = 0.42, least = 11 } = {}) {
+  shot(points, seconds, { yaw = 0.3, pitch = 0.42, least = 11, of = null } = {}) {
     if (this.mode !== 'follow') return
     const at = points.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(points.length)
     const half = Math.tan((this.eye.fov * Math.PI) / 360), far = Math.max(...points.map((p) => p.distanceTo(at)))
-    this.cut = { at, dist: Math.min(70, Math.max(least, (far * 1.25) / half / Math.max(1, this.eye.aspect * 0.7) + 5)), yaw, pitch, until: this.clock + seconds }
+    this.cut = { at, dist: Math.min(70, Math.max(least, (far * 1.25) / half / Math.max(1, this.eye.aspect * 0.7) + 5)), yaw, pitch, of, until: this.clock + seconds }
   }
   follow(id) { if (id) { this.who = id; this.held = this.clock } this.set('follow') }
-  focus(file) { this.file = file; this.set('read'); this.line = file.top + 14 }
+  focus(file, line = null) {
+    if (this.file) this.file.held = false
+    this.file = file; this.set('read'); file.held = true
+    const world = this.world()
+    world.scrollTo(file, line ?? file.tower.floors.find((q) => q.kind !== 'imports')?.from ?? 0)
+    this.line = file.top
+  }
   walkTo(x, z) { this.set('walk'); this.want.at.set(x, 1.6, z); this.want.pitch = 0.22; this.want.dist = 9; this.want.yaw = 0 }
   busy(id) {
     const now = this.agents.get(this.who), mine = this.agents.get(id)
@@ -58,20 +64,28 @@ export class Camera {
   }
   changed(file) { this.hand = { file, until: this.clock + 8 } } // you, typing in your own editor
 
-  // put the camera square in front of a panel, close enough to read it
-  face(file, y) {
-    const half = Math.tan((this.eye.fov * Math.PI) / 360)
-    const dist = Math.max(4.6, (WIDE + 2.5) / (2 * half * this.eye.aspect))
-    const tall = 2 * half * dist, h = heightOf(this.world().rows(file))
-    this.want.at.set(file.node.position.x + 0.42, h <= tall ? h / 2 + 0.12 : clamp(y, tall / 2 - 0.15, h - tall / 2 + 0.25), file.node.position.z)
-    this.want.dist = dist; this.want.yaw = 0.035 + Math.sin(this.clock * 0.23) * 0.05; this.want.pitch = 0.03 + Math.sin(this.clock * 0.31) * 0.012
+  // square in front of the floor that is out; with none out, a step back to see the whole building
+  face(file) {
+    if (!file.built) return
+    this.world().watch = { file, at: this.want.at }
+    const world = this.world(), half = Math.tan((this.eye.fov * Math.PI) / 360), p = file.node.position
+    if (file.shown !== null) {
+      const s = world.size(file)
+      this.want.dist = Math.max(4.2, (WIDE + 2.6) / (2 * half * this.eye.aspect), (s.h + 1.1) / (2 * half))
+      this.want.at.set(p.x + 0.45, s.y, p.z + s.z); this.want.yaw = 0.14 + Math.sin(this.clock * 0.23) * 0.07; this.want.pitch = 0.11 + Math.sin(this.clock * 0.31) * 0.02
+    } else {
+      const top = world.top(file)
+      this.want.dist = Math.max(10, (top + 2.5) / (2 * half)); this.want.at.set(p.x, top / 2 + 0.2, p.z); this.want.yaw = 0.42; this.want.pitch = 0.24
+    }
   }
   update(dt) {
     this.clock += dt
     const world = this.world()
     if (!world) return
+    world.watch = null
     if (this.mode === 'follow' && this.cut && this.clock < this.cut.until) {
       this.want.at.copy(this.cut.at); this.want.dist = this.cut.dist; this.want.pitch = this.cut.pitch; this.want.yaw = this.cut.yaw + (this.cut.until - this.clock) * 0.05
+      if (this.cut.of) world.watch = { file: this.cut.of, at: this.cut.at }
     } else if (this.mode === 'follow') {
       let a = this.agents.get(this.who)
       if (!a?.bot.file || a.gone) { a = [...this.agents.values()].filter((q) => q.bot.file && !q.gone).sort((p, q) => (q.since ?? 0) - (p.since ?? 0))[0]; this.who = a?.id ?? this.who }
@@ -79,10 +93,10 @@ export class Camera {
       let f = mine ?? (a?.gone ? null : a?.bot.file)
       if (this.last && (this.last.file.typing || this.clock < this.last.until) && !f?.typing) f = this.last.file
       if (f?.typing) this.last = { file: f, until: this.clock + 6 }
-      if (f && world.files.has(f.path)) this.face(f, world.at(f, f.typing?.line ?? f.top + 16).y)
+      if (f && world.files.has(f.path)) this.face(f)
       else this.overview()
     } else if (this.mode === 'overview' && !this.touched) this.want.yaw = 0.2 + Math.sin(this.clock * 0.09) * 0.22
-    else if (this.mode === 'read' && this.file) this.face(this.file, world.at(this.file, this.line).y)
+    else if (this.mode === 'read' && this.file) this.face(this.file)
     else if (this.mode === 'walk') {
       const k = this.keys, f = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0), s = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0)
       const speed = (k.has('shift') ? 22 : 9) * dt, y = this.want.yaw
@@ -106,7 +120,11 @@ export class Camera {
   pick(x, y) {
     const world = this.world()
     this.ray.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), this.eye)
-    return this.ray.intersectObjects([...world.files.values()].map((f) => f.screen))[0]?.object.userData.file
+    const hit = this.ray.intersectObjects([...world.files.values()].flatMap((f) => (f.shown === null ? [f.face, f.solid] : [f.screen, f.face, f.solid])))[0]
+    if (!hit) return null
+    const f = hit.object.userData.file, up = (hit.point.y - f.node.position.y) / f.node.scale.y
+    this.hit = hit.object === f.screen ? null : f.tower.floors.find((q) => up >= q.y && up <= q.y + q.h)?.from ?? null
+    return f
   }
   listen(view) {
     let down = null
@@ -127,14 +145,14 @@ export class Camera {
       down = null
       if (!click) return
       const f = this.pick(e.clientX, e.clientY)
-      if (f) { this.touched = true; this.focus(f) }
+      if (f) { this.touched = true; this.focus(f, this.hit) }
     })
     view.addEventListener('wheel', (e) => {
       e.preventDefault(); this.touched = true
       if (this.mode === 'read' && this.file && !e.ctrlKey) {
         const step = Math.sign(e.deltaY) * 4
-        this.line = clamp(this.line + step, 0, this.file.lines.length)
-        this.world().scroll(this.file, this.line - 24 - this.file.top)
+        this.line = clamp(this.line + step, 0, this.file.lines.length - 1)
+        this.world().scrollTo(this.file, this.line)
       } else this.turn.dist = clamp(this.turn.dist * Math.exp(e.deltaY * 0.0012), 0.25, 3)
     }, { passive: false })
     addEventListener('keydown', (e) => {

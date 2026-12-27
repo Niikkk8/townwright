@@ -1,14 +1,18 @@
 // The floor, the folders and the files. A file is a slab whose front is its code.
 import * as THREE from 'three'
-import { COLS, HEAD, LINE, PPU, WIDE, WIN, heightOf, sharp, sketch } from './screens.ts'
+import { blocks, title } from './blocks.ts'
+import { COLS, HEAD, LINE, PPU, WIDE, WIN, heightOf, sharp } from './screens.ts'
+import { BAR, facade, plan, shell, sign } from './tower.ts'
 
 export const ACCENTS = ['#2dd4a7', '#a78bfa', '#60a5fa', '#f472b6', '#fbbf24', '#a3e635', '#fb7185', '#38bdf8']
-const DEEP = 0.34, GAP = 1.3, STREET = 6.2, PAD = 1.6, SHARP = 9, FRESH = 14
+const GAP = 1.5, STREET = 7, PAD = 1.8, SHARP = 14, FRESH = 14, FAR = 96, NEAR = 200, OUT = 1.9
 const folderOf = (p) => (p.includes('/') ? p.slice(0, p.indexOf('/')) : '')
 
-const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
-const front = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0)
-const BODY = new THREE.MeshStandardMaterial({ color: '#161e30', roughness: 0.55, metalness: 0.35 })
+const box = new THREE.BoxGeometry(1, 1, 1)
+const front = new THREE.PlaneGeometry(1, 1)
+const SOLID = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 })
+const TRIM = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
+const BACK = new THREE.MeshStandardMaterial({ color: '#161e30', roughness: 0.5, metalness: 0.4 })
 
 const flat = (map, extra) => new THREE.MeshBasicMaterial({ map, toneMapped: false, ...extra })
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.round(w), height: Math.round(h) })
@@ -30,24 +34,50 @@ export class World {
     let f = this.files.get(path)
     if (f) return f
     const folder = folderOf(path), accent = this.accent(folder)
-    f = { path, lines, soon, folder, accent, name: path.slice(path.lastIndexOf('/') + 1), top: 0, typing: null, marks: new Map(), gone: null, h: 0.01, pos: null, dirty: true, sketchDirty: true }
+    f = { path, lines, soon, folder, accent, name: path.slice(path.lastIndexOf('/') + 1), top: 0, typing: null, marks: new Map(), gone: null, pos: null, dirty: true }
     const node = new THREE.Group()
-    const body = new THREE.Mesh(box, BODY); body.position.z = -DEEP / 2 - 0.004
-    const cap = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: accent, toneMapped: false }))
-    const plinth = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: new THREE.Color(accent).multiplyScalar(0.45), toneMapped: false }))
-    plinth.scale.set(WIDE + 0.3, 0.07, DEEP + 0.3); plinth.position.z = -DEEP / 2
-    const screen = new THREE.Mesh(front, flat(null)); screen.userData.file = f
-    const mirror = new THREE.Mesh(front, flat(null, { transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide }))
-    mirror.renderOrder = -1
-    node.add(body, cap, plinth, screen, mirror)
-    Object.assign(f, { node, body, cap, screen, mirror })
+    const solid = new THREE.Mesh(new THREE.BufferGeometry(), SOLID), trim = new THREE.Mesh(new THREE.BufferGeometry(), TRIM), face = new THREE.Mesh(new THREE.BufferGeometry(), flat(null))
+    const name = sign(f, accent, this.aniso)
+    const open = new THREE.Group(), screen = new THREE.Mesh(front, flat(null)), back = new THREE.Mesh(box, BACK), edge = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: accent, toneMapped: false }))
+    open.add(back, screen, edge); open.visible = false
+    screen.userData.file = face.userData.file = solid.userData.file = f
+    node.add(solid, trim, face, name, open)
+    Object.assign(f, { node, solid, trim, face, sign: name, open, screen, back, edge, built: false, shown: null, out: 0, grow: 0.01 })
     this.group.add(node); this.files.set(path, f); this.laid = false
     return f
+  }
+  // cut the file into floors and put them up
+  build(f) {
+    const list = blocks(f.path, f.lines), was = f.shown !== null && f.tower ? f.tower.floors[f.shown] : null
+    f.tower = plan(f.lines, list); f.built = true;
+    for (const q of f.tower.floors) { q.todo = f.lines.slice(q.from, q.to).some((l) => /\b(TODO|FIXME|HACK)\b/.test(l)); q.hot = !!f.heat?.has(q.name); q.tested = !!f.covered?.has(q.name) } f.shown = null; f.open.visible = false; f.faceDirty = true
+    if (was) f.keep = was.from
+    this.mould(f)
+  }
+  mould(f) {
+    const g = shell(f.tower, f.accent)
+    for (const k of ['solid', 'trim', 'face']) { f[k].geometry.dispose(); f[k].geometry = g[k] }
+    const up = f.tower.floors.filter((q) => !q.hidden).reduce((m, q) => Math.max(m, q.y + q.h), 0.4)
+    f.sign.position.set(0, up + 0.5, -0.4)
+  }
+  top(f) { return f.tower?.top ?? 1 }
+  floorOf(f, line) { const i = f.tower.floors.findIndex((q) => line >= q.from && line < q.to); return i < 0 ? f.tower.floors.length - 1 : i }
+  // slide one floor out to be read
+  pull(f, i) {
+    if (f.shown === i) return
+    if (f.shown !== null) f.tower.floors[f.shown].open = false
+    f.shown = i; f.dirty = true; f.drawn = false
+    if (i !== null) { const q = f.tower.floors[i]; q.open = true; f.top = Math.max(q.from, Math.min(f.top, Math.max(q.from, q.to - WIN))); if (f.top < q.from || f.top >= q.to) f.top = q.from; f.out = 0 }
+    this.mould(f)
+  }
+  size(f) { // of the floor that is out
+    const q = f.tower.floors[f.shown], rows = Math.max(4, Math.min(WIN, q.to - f.top)), h = heightOf(rows)
+    return { q, rows, h, y: Math.max(h / 2 + 0.1, q.y + q.h / 2), z: OUT }
   }
   remove(path) {
     const f = this.files.get(path)
     if (!f) return
-    this.release(f); this.files.delete(path); f.leaving = 1; this.laid = false
+    this.release(f); this.pull(f, null); this.files.delete(path); f.leaving = 1; this.laid = false
     ;(this.sinking ??= []).push(f)
   }
 
@@ -79,7 +109,7 @@ export class World {
         })
       }
     }
-    this.bounds.set(new THREE.Vector3(-width / 2, 0, -total / 2), new THREE.Vector3(width / 2, heightOf(WIN), total / 2))
+    this.bounds.set(new THREE.Vector3(-width / 2, 0, -total / 2), new THREE.Vector3(width / 2, 6, total / 2))
     for (const d of this.districts.values()) { this.group.remove(d.node); d.node.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose() }) }
     this.districts.clear()
     for (const q of list) this.district(q)
@@ -96,20 +126,25 @@ export class World {
     this.districts.set(q.folder, { node, ...q, accent })
   }
 
-  // ---- what each panel shows
-  rows(f) { return Math.max(8, Math.min(WIN, f.typing ? f.typing.visible() : f.lines.length)) }
-  scrollTo(f, line) { // keep a line comfortably inside the window
-    const rows = Math.min(WIN, Math.max(8, f.lines.length))
-    if (line < f.top + 6 || line > f.top + rows - 10) this.scroll(f, line - Math.floor(rows * 0.55) - f.top)
+  // ---- what each building shows
+  scrollTo(f, line) { // pull out the floor holding this line, and keep the line inside its window
+    if (!f.built) this.build(f)
+    const i = this.floorOf(f, line)
+    this.pull(f, i)
+    const q = f.tower.floors[i]
+    if (line < f.top + 2 || line > f.top + WIN - 6) this.scroll(f, line - Math.floor(WIN * 0.55) - f.top)
+    f.top = Math.max(q.from, Math.min(f.top, Math.max(q.from, q.to - WIN)))
+    f.until = this.now + 9
   }
   scroll(f, by) {
-    const top = Math.max(0, Math.min(Math.max(0, f.lines.length - WIN), Math.round(f.top + by)))
-    if (top !== f.top) { f.top = top; f.dirty = f.sketchDirty = true }
+    if (f.shown === null) return
+    const q = f.tower.floors[f.shown], top = Math.max(q.from, Math.min(Math.max(q.from, q.to - WIN), Math.round(f.top + by)))
+    if (top !== f.top) { f.top = top; f.dirty = true }
   }
   view(f) {
-    const t = f.typing
+    const t = f.typing, { q, rows } = this.size(f)
     return {
-      top: f.top, rows: WIN, gone: f.gone?.line,
+      title: `${title(q)}  in  ${f.name}`, note: `lines ${q.from + 1} to ${q.to}`, top: f.top, rows, gone: f.gone?.line,
       shown: (i) => (t ? t.shown(i) : 1e9),
       mark: (i) => { const at = f.marks.get(i); return at === undefined ? 0 : Math.max(0, Math.min(1, (FRESH - (this.now - at)) / 5)) },
       cursor: t?.line,
@@ -117,83 +152,112 @@ export class World {
   }
   // where a line is, in the world
   at(f, line, col = 0) {
-    const r = Math.max(0, Math.min(WIN - 1, line - f.top))
-    return new THREE.Vector3(f.node.position.x - WIDE / 2 + 0.3 + Math.min(col, COLS) * ((WIDE - 0.4) / COLS), heightOf(this.rows(f)) - HEAD - (r + 0.5) * LINE + 0.07, f.node.position.z + 0.02)
+    const p = f.node.position
+    if (f.shown !== null) {
+      const s = this.size(f), r = Math.max(0, Math.min(s.rows - 1, line - f.top))
+      return new THREE.Vector3(p.x - WIDE / 2 + 0.3 + Math.min(col, COLS) * ((WIDE - 0.4) / COLS), s.y + s.h / 2 - HEAD - (r + 0.5) * LINE, p.z + s.z + 0.03)
+    }
+    const q = f.tower?.floors[this.floorOf(f, line)]
+    return new THREE.Vector3(p.x, q ? q.y + q.h - BAR / 2 : 1, p.z + 0.05)
   }
 
-  // only the line or two that just changed are painted and sent to the graphics card
-  typeInto(f) {
-    const now = Math.max(0, Math.min(WIN - 1, f.typing.line - f.top)), from = Math.max(0, Math.min(now, f.at_ ?? now))
-    f.at_ = now
-    sharp(f.page.canvas, f, f.accent, this.view(f), [from, now])
-    const lh = LINE * PPU, y = Math.floor(HEAD * PPU + from * lh), tall = Math.ceil((now - from + 1) * lh) + 1, page = f.page.canvas
-    const strip = canvas(page.width, tall)
-    strip.getContext('2d').drawImage(page, 0, y, page.width, tall, 0, 0, page.width, tall)
-    const t = texture(strip, 1)
-    this.renderer.copyTextureToTexture(t, f.page.texture, null, new THREE.Vector2(0, page.height - y - tall))
-    t.dispose()
-  }
   release(f) {
     if (!f.page) return
-    f.page.file = null; f.page = null; f.screen.material.map = f.far ?? null; f.screen.material.needsUpdate = true; f.sketchDirty = true; f.cropped = null
+    f.page.file = null; f.page = null; f.face.material.map = f.far ?? null; f.face.material.needsUpdate = true; f.faceDirty = true
   }
-  // hand the sharp pictures to the panels that matter: the ones being written, then the nearest in view
-  assign(camera, wanted) {
-    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+  // only the line or two that just changed are painted and sent to the graphics card
+  typeInto(f) {
+    const { rows } = this.size(f), now = Math.max(0, Math.min(rows - 1, f.typing.line - f.top)), from = Math.max(0, Math.min(now, f.at_ ?? now))
+    f.at_ = now
+    sharp(f.sheet, f, f.accent, this.view(f), [from, now])
+    const lh = LINE * PPU, y = Math.floor(HEAD * PPU + from * lh), tall = Math.min(f.sheet.height - y, Math.ceil((now - from + 1) * lh) + 1)
+    if (tall <= 0) return
+    const strip = canvas(f.sheet.width, tall)
+    strip.getContext('2d').drawImage(f.sheet, 0, y, f.sheet.width, tall, 0, 0, f.sheet.width, tall)
+    const t = texture(strip, 1)
+    this.renderer.copyTextureToTexture(t, f.screen.material.map, null, new THREE.Vector2(0, f.sheet.height - y - tall))
+    t.dispose()
+  }
+  // the buildings that matter get their code painted on; the rest just their names
+  assign(camera) {
     const near = []
     for (const f of this.files.values()) {
-      const c = f.node.position.clone().setY(2)
-      const d = c.distanceTo(camera.position)
-      if ((d < 24 && frustum.intersectsSphere(new THREE.Sphere(c, 3))) || wanted.has(f)) near.push([wanted.has(f) ? -1 : d, f])
+      const d = Math.hypot(f.node.position.x - camera.position.x, f.node.position.z - camera.position.z)
+      if (d < 20 && camera.position.y < 16) near.push([d, f])
     }
     near.sort((a, b) => a[0] - b[0])
     const keep = new Set(near.slice(0, SHARP).map((n) => n[1]))
     for (const p of this.pool) if (p.file && !keep.has(p.file)) this.release(p.file)
     for (const f of keep) {
-      if (f.page) continue
+      if (f.page || !f.built) continue
       let p = this.pool.find((q) => !q.file)
-      if (!p) { if (this.pool.length >= SHARP) break; const c = canvas(WIDE * PPU, heightOf(WIN) * PPU); this.pool.push((p = { canvas: c, texture: texture(c, this.aniso), file: null })) }
-      p.file = f; f.page = p; f.dirty = true; f.cropped = null
+      if (!p) { if (this.pool.length >= SHARP) break; this.pool.push((p = { file: null })) }
+      p.file = f; f.page = p; f.faceDirty = true
     }
   }
+  paintFace(f) {
+    const near = !!f.page, ppu = Math.min(near ? NEAR : FAR, 2048 / f.tower.top), c = canvas(f.tower.wide * ppu, f.tower.top * ppu)
+    facade(c, f, f.tower, f.accent, ppu, near)
+    const map = texture(c, this.aniso), old = near ? f.page.map : f.far
+    old?.dispose()
+    if (near) f.page.map = map; else f.far = map
+    f.face.material.map = map; f.face.material.needsUpdate = true; f.faceDirty = false
+  }
 
-  update(dt, camera, wanted) {
+  blocks(f, camera) {
+    const to = this.watch
+    if (!to || camera.position.y > 15 || f === to.file) return false
+    const ax = camera.position.x, az = camera.position.z, bx = to.at.x, bz = to.at.z - 0.6
+    const dx = bx - ax, dz = bz - az, u = Math.max(0, Math.min(1, ((f.pos.x - ax) * dx + (f.pos.z - 1.2 - az) * dz) / (dx * dx + dz * dz || 1)))
+    return u < 0.93 && Math.hypot(f.pos.x - ax - dx * u, f.pos.z - 1.2 - az - dz * u) < 4.6
+  }
+  update(dt, camera) {
     this.now += dt
     if (!this.laid) this.layout()
-    this.assign(camera, wanted)
+    for (const f of this.files.values()) if (!f.built && this.now > (f.rise ?? 0)) this.build(f)
+    this.assign(camera)
     const ease = 1 - Math.exp(-dt * 6)
-    let budget = 3, pages = 1 // sketches and full pages redrawn in one frame
+    let sketches = 6, pages = 1, faces = 1 // pictures painted in one frame
     for (const f of this.files.values()) {
-      if (f.typing && f.typing.step(dt)) { f.typing = null; f.dirty = f.sketchDirty = true; this.typed?.(f) }
-      else if (f.typing) { this.scrollTo(f, f.typing.line ?? 0); this.typingNow?.(f) }
-      if (f.marks.size) { const newest = Math.max(...f.marks.values()); if (this.now - newest > FRESH) { f.marks.clear(); f.gone = null; f.dirty = f.sketchDirty = true } else if (this.now - newest > FRESH - 5 && this.now - (f.faded ?? 0) > 0.25) { f.dirty = true; f.faded = this.now } }
       f.node.position.lerp(f.pos, ease)
-      const rows = this.rows(f), h = heightOf(rows)
-      if (this.now > (f.rise ?? 0)) f.h += (h - f.h) * ease
-      f.screen.scale.set(WIDE, f.h, 1)
-      f.body.scale.set(WIDE, Math.max(0.01, f.h - 0.01), DEEP)
-      f.cap.scale.set(WIDE + 0.04, 0.04, DEEP + 0.04); f.cap.position.set(0, f.h, -DEEP / 2)
-      // a panel shows the top of its picture, as much as it is tall
-      const map = f.page ? f.page.texture : f.far
-      if (map) {
-        const full = heightOf(WIN), part = Math.min(1, f.h / full)
-        map.repeat.set(1, part); map.offset.set(0, 1 - part)
+      if (!f.built) continue
+      f.grow += ((this.blocks(f, camera) ? 0.05 : 1) - f.grow) * ease
+      f.sign.visible = f.grow > 0.5
+      f.node.scale.y = f.grow
+      // a new file goes up floor by floor as it is typed
+      if (f.typing?.rising) {
+        const line = f.typing.line, hidden = f.tower.floors.filter((q) => q.from > line).length
+        if (hidden !== f.hiding) { f.hiding = hidden; for (const q of f.tower.floors) q.hidden = q.from > line; this.mould(f) }
       }
-      if (f.page) {
-        if (f.dirty && pages > 0) { sharp(f.page.canvas, f, f.accent, this.view(f)); f.page.texture.needsUpdate = true; f.dirty = false; pages--; f.drawn = true; f.at_ = f.typing ? f.typing.line - f.top : null }
-        else if (f.typing && f.drawn) this.typeInto(f)
-        if (f.drawn && f.screen.material.map !== f.page.texture) { f.screen.material.map = f.page.texture; f.screen.material.needsUpdate = true }
-      } else {
-        f.drawn = false
-        if (f.sketchDirty && budget > 0) {
-          if (!f.far) { f.farCanvas = canvas(384, heightOf(WIN) * 96); f.far = texture(f.farCanvas, this.aniso) }
-          sketch(f.farCanvas, f, f.accent, this.view(f)); f.far.needsUpdate = true; f.sketchDirty = false; budget--
-          if (f.screen.material.map !== f.far) { f.screen.material.map = f.far; f.screen.material.needsUpdate = true }
-        }
-      }
-      f.screen.visible = !!f.screen.material.map
-      f.mirror.visible = f.screen.visible; f.mirror.scale.set(WIDE, -f.h, 1); f.mirror.position.y = -0.02
-      if (f.mirror.material.map !== f.screen.material.map) { f.mirror.material.map = f.screen.material.map; f.mirror.material.needsUpdate = true }
+      if (f.typing && f.typing.step(dt)) {
+        f.typing = null; f.dirty = f.faceDirty = true
+        if (f.hiding) { f.hiding = 0; for (const q of f.tower.floors) q.hidden = false; this.mould(f) }
+        this.typed?.(f)
+      } else if (f.typing) { this.scrollTo(f, f.typing.line ?? 0); this.typingNow?.(f) }
+      if (f.marks.size) { const newest = Math.max(...f.marks.values()); if (this.now - newest > FRESH) { f.marks.clear(); f.gone = null; f.dirty = true } else if (this.now - newest > FRESH - 5 && this.now - (f.faded ?? 0) > 0.25) { f.dirty = true; f.faded = this.now } }
+      // the floor slides back once nobody is working on it or reading it
+      if (f.shown !== null && !f.typing && !f.held && this.now > (f.until ?? 0)) this.pull(f, null)
+
+      if (f.faceDirty) { if (f.page ? faces > 0 : sketches > 0) { this.paintFace(f); if (f.page) faces--; else sketches-- } }
+      f.sign.quaternion.copy(camera.quaternion)
+      const range = camera.position.distanceTo(f.node.position)
+      f.sign.scale.setScalar(Math.max(0.55, Math.min(1.9, range / 26)))
+
+      f.open.visible = f.shown !== null && f.drawn
+      if (f.shown === null) continue
+      const s = this.size(f)
+      f.out += (1 - f.out) * ease
+      if (f.rows !== s.rows) { f.rows = s.rows; f.dirty = true; f.drawn = false }
+      if (!f.sheet || f.sheet.height !== Math.round(s.h * PPU)) { f.sheet = canvas(WIDE * PPU, s.h * PPU); f.drawn = false; f.dirty = true }
+      f.open.position.set(0, s.y, s.z * f.out)
+      f.screen.scale.set(WIDE, s.h, 1); f.screen.position.z = 0.02
+      f.back.scale.set(WIDE + 0.1, s.h + 0.1, 0.2); f.back.position.z = -0.1
+      f.edge.scale.set(WIDE + 0.1, 0.05, 0.24); f.edge.position.set(0, s.h / 2 + 0.05, -0.1)
+      if (f.dirty && pages > 0) {
+        sharp(f.sheet, f, f.accent, this.view(f))
+        f.screen.material.map?.dispose(); f.screen.material.map = texture(f.sheet, this.aniso); f.screen.material.needsUpdate = true
+        f.dirty = false; pages--; f.drawn = true; f.at_ = f.typing ? f.typing.line - f.top : null
+      } else if (f.typing && f.drawn) this.typeInto(f)
     }
     for (const f of this.sinking ?? []) { f.leaving -= dt; f.node.position.y -= dt * 6; if (f.leaving <= 0) this.group.remove(f.node) }
     if (this.sinking) this.sinking = this.sinking.filter((f) => f.leaving > 0)
@@ -204,13 +268,13 @@ export class World {
 export class Typing {
   constructor(added, lines) {
     this.order = added; this.lines = lines; this.k = 0; this.n = 0
+    this.rising = false
     const total = added.reduce((s, i) => s + lines[i].length + 1, 0)
     this.speed = Math.max(55, total / 7) // characters a second: never more than about seven seconds for one edit
     this.index = new Map(added.map((i, k) => [i, k]))
   }
   get line() { return this.order[Math.min(this.k, this.order.length - 1)] }
   shown(i) { const k = this.index.get(i); return k === undefined || k < this.k ? 1e9 : k === this.k ? Math.floor(this.n) : 0 }
-  visible() { const last = this.order.at(-1); return last >= this.lines.length - 1 ? this.line + 1 : this.lines.length } // a file growing at its end rises with the typing
   step(dt) {
     this.n += dt * this.speed
     while (this.k < this.order.length && this.n >= Math.min(COLS, this.lines[this.order[this.k]].length) + 1) { this.n -= Math.min(COLS, this.lines[this.order[this.k]].length) + 1; this.k++ }

@@ -90,6 +90,41 @@ export class Fx {
       m.material.opacity = head.material.opacity = Math.min(1, (1 - u) * 4) * 0.9
     })
   }
+  // loose things that fall, bounce once or twice and fade
+  fall(object, life, velocity, spin) {
+    let vy = velocity.y
+    this.add(object, life, (u, dt) => {
+      vy -= dt * 9
+      object.position.x += velocity.x * dt; object.position.z += velocity.z * dt; object.position.y += vy * dt
+      if (object.position.y < 0.08) { object.position.y = 0.08; vy = -vy * 0.32; velocity.multiplyScalar(0.6); spin.multiplyScalar(0.5) }
+      object.rotation.x += spin.x * dt; object.rotation.y += spin.y * dt; object.rotation.z += spin.z * dt
+      const fade = Math.min(1, (1 - u) * 3)
+      object.traverse((o) => { if (o.material) o.material.opacity = fade })
+    })
+  }
+  // lines that were deleted, as the words they were
+  shards(lines, at) {
+    lines.slice(0, 14).forEach((text, i) => {
+      const t = text.trim()
+      if (!t) return
+      const c = Object.assign(document.createElement('canvas'), { width: 1024, height: 64 }), g = c.getContext('2d')
+      g.font = '600 40px "JetBrains Mono", monospace'
+      const w = Math.min(1024, g.measureText(t).width + 24)
+      c.width = w; g.font = '600 40px "JetBrains Mono", monospace'; g.fillStyle = '#4a1220ee'; g.fillRect(0, 0, w, 64); g.fillStyle = '#ffb3c0'; g.textBaseline = 'middle'; g.fillText(t, 12, 34, w - 24)
+      const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace
+      const m = new THREE.Mesh(new THREE.PlaneGeometry((w / 64) * 0.17, 0.17), new THREE.MeshBasicMaterial({ map, transparent: true, side: THREE.DoubleSide, toneMapped: false, depthWrite: false }))
+      m.position.copy(at).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, -i * 0.11, 0.1 + Math.random() * 0.2))
+      this.fall(m, 3.2 + Math.random(), new THREE.Vector3((Math.random() - 0.3) * 1.8, 0.6 + Math.random() * 1.6, 0.5 + Math.random() * 1.4), new THREE.Vector3().randomDirection().multiplyScalar(2.6))
+    })
+  }
+  collapse(floors, at) {
+    floors.forEach((q, i) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(q.w, q.h, q.d), new THREE.MeshStandardMaterial({ color: '#7a2f45', roughness: 0.6, transparent: true }))
+      m.position.set(at.x, q.y + q.h / 2, at.z - q.d / 2)
+      this.fall(m, 3 + i * 0.05, new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 1.5, (Math.random() - 0.3) * 3), new THREE.Vector3().randomDirection().multiplyScalar(1.6))
+    })
+    this.ring(at, '#fb7185', 7, 1.4)
+  }
   // a light that flies an arc from one place to another, leaving a tail
   orb(from, to, color, life = 1.2, end) {
     const n = 26, p = new Float32Array(n * 3), c = new Float32Array(n * 3), tint = new THREE.Color(color)

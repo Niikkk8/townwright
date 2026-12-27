@@ -15,7 +15,7 @@
     "start": "tsx bin/town.ts",
     "build": "tsx scripts/build.ts",
     "prepare": "tsx scripts/build.ts",
-    "test": "node --import tsx --test test/attack.test.ts test/deny.test.ts test/server.test.ts test/watch.test.ts test/tapestry.test.ts",
+    "test": "node --import tsx --test test/attack.test.ts test/deny.test.ts test/server.test.ts test/watch.test.ts test/tapestry.test.ts test/blocks.test.ts",
     "smoke": "tsx scripts/smoke.ts",
     "name": "tsx scripts/name.ts"
   },

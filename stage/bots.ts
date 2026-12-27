@@ -2,7 +2,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import model from './bot.glb'
-import { WIDE, heightOf } from './screens.ts'
+import { WIDE } from './screens.ts'
 
 export const COLOURS = ['#34d399', '#fbbf24', '#60a5fa', '#f472b6', '#a78bfa', '#fb923c']
 const SIZE = 0.78, SPARKS = 26
@@ -66,11 +66,14 @@ export class Bot {
       return
     }
     const line = f.typing?.line ?? (this.state === 'read' ? f.top + 12 : f.top + 6)
-    const y = f.typing || this.state === 'write' || this.state === 'read' ? world.at(f, line).y - 0.75 : 0.35
-    this.go(new THREE.Vector3(f.node.position.x + WIDE / 2 + 0.5, Math.max(0.2, Math.min(y + 0.25, heightOf(48) - 0.8)), f.node.position.z + 0.34))
+    if (!f.built) return
+    const p = world.at(f, line), busy = f.typing || this.state === 'write' || this.state === 'read'
+    this.go(new THREE.Vector3(f.node.position.x + WIDE / 2 + 0.55, busy ? Math.max(0.2, p.y - 0.5) : 0.35, p.z + 0.35))
   }
   update(dt, world) {
     this.t += dt
+    // running a command: a sweep goes out from it, again and again
+    if (this.state === 'run' && !this.leaving && (this.ping = (this.ping ?? 0) - dt) <= 0) { this.ping = 0.75; this.sweep?.(this.root.position, this.colour) }
     this.born = Math.min(1, this.born + dt * 1.6); this.wait -= dt
     let size = SIZE * (this.born < 1 ? Math.max(0.01, 1 + 2.7 * (this.born - 1) ** 3 + 1.7 * (this.born - 1) ** 2) : 1) * (this.parent ? 0.82 : 1)
     if (this.leaving && this.parent && !this.parent.gone) { // a helper goes back into whoever sent it
@@ -122,7 +125,7 @@ export class Bot {
       a.needsUpdate = true
     }
     this.scan.visible = this.state === 'read' && !!this.file && !moving
-    if (this.scan.visible) { const f = this.file, top = heightOf(world.rows(f)) - 0.4; this.scan.position.set(f.node.position.x, top - ((this.t * 0.55) % 1) * (top - 0.3), f.node.position.z + 0.03) }
+    if (this.scan.visible) { const f = this.file, top = world.top(f); this.scan.position.set(f.node.position.x, top - ((this.t * 0.55) % 1) * (top - 0.3), f.node.position.z + 0.08) }
   }
   dispose() {
     for (const o of [this.root, this.ring, this.thrust, this.sparks, this.scan, this.tether, this.bead]) this.scene.remove(o)
