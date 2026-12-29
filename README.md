@@ -4,7 +4,7 @@ See where Claude Code is working, and read what it wrote, on the building it is 
 
 Your repo becomes a city: every folder is a block, every file is a building. When Claude edits a file, scaffolding goes up and the new lines appear on it, big enough to read.
 
-![A blueprint city built from a real repo, with Claude Code at work in it.](docs/town.gif)
+![Claude Code writing a file. The code goes up on the scaffolding, then the camera pulls back to the whole repo as a city.](docs/town.webp)
 
 ## Try it
 

@@ -11,7 +11,9 @@ export async function boot() {
   const at = folders(list.map((f) => f.path)), files = list.map((f) => ({ path: f.path, name: f.path.split('/').at(-1), folder: at.get(f.path), n: f.lines.length, lines: f.lines })), count = new Map()
   if (!files.length) files.push({ path: 'README', name: 'nothing here yet', folder: '', n: 1, lines: [''] })
   for (const f of files) count.set(f.folder, (count.get(f.folder) ?? 0) + 1)
-  let k = 0; for (const [folder, n] of count) for (let i = 0; i < Math.min(5, 1 + Math.round(n * 0.07)); i++) files.push({ path: `\0plot${k++}`, name: '', folder, n: 130, lines: [], plot: true })
+  // where most folders hold a file or two, an empty plot in each would be half the city: then only every fourth of those gets one
+  const tiny = [...count.values()].filter((n) => n < 3).length, thin = count.size > 8 && tiny > count.size * 0.6; let k = 0, nth = 0
+  for (const [folder, n] of count) { const none = thin && n < 3 && nth++ % 4, most = none ? 0 : Math.min(5, 1 + Math.round(n * 0.07)); for (let i = 0; i < most; i++) files.push({ path: `\0plot${k++}`, name: '', folder, n: 130, lines: [], plot: true }) }
   return { name: town.name, root: town.root ?? null, start: typeof town.start === 'string' ? town.start : null, files, links: uses(files), agents: town.agents ?? [], events: tape?.events ?? null, left, listen: (f, l) => { on = f; lost = l; early.splice(0).forEach(f) } }
 }
 const inline = (k) => window.MATS?.[k]
