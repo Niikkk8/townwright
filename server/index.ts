@@ -46,7 +46,7 @@ export async function serve({ root, port, record = null, watch, log = () => {} }
     if (req.method !== 'GET') return end(405)
     if (url === '/stream') {
       res.writeHead(200, { ...HEAD, 'content-type': 'text/event-stream' })
-      res.write(`data: ${JSON.stringify({ ...town.snapshot(), root: town.root.split(path.sep).join('/') })}\n\n`) // the folder is for "open in your editor"; a recording never holds it
+      res.write(`data: ${JSON.stringify({ ...town.snapshot(), root: town.root.split(path.sep).join('/'), start: town.start ?? null })}\n\n`) // the folder is for "open in your editor"; a recording never holds it
       clients.add(res)
       const beat = setInterval(() => res.write(': hi\n\n'), 20000)
       return req.on('close', () => { clearInterval(beat); clients.delete(res) })

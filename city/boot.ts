@@ -12,7 +12,7 @@ export async function boot() {
   if (!files.length) files.push({ path: 'README', name: 'nothing here yet', folder: '', n: 1, lines: [''] })
   for (const f of files) count.set(f.folder, (count.get(f.folder) ?? 0) + 1)
   let k = 0; for (const [folder, n] of count) for (let i = 0; i < Math.min(5, 1 + Math.round(n * 0.07)); i++) files.push({ path: `\0plot${k++}`, name: '', folder, n: 130, lines: [], plot: true })
-  return { name: town.name, root: town.root ?? null, files, links: uses(files), agents: town.agents ?? [], events: tape?.events ?? null, left, listen: (f, l) => { on = f; lost = l; early.splice(0).forEach(f) } }
+  return { name: town.name, root: town.root ?? null, start: typeof town.start === 'string' ? town.start : null, files, links: uses(files), agents: town.agents ?? [], events: tape?.events ?? null, left, listen: (f, l) => { on = f; lost = l; early.splice(0).forEach(f) } }
 }
 const inline = (k) => window.MATS?.[k]
 export const matUrl = (k) => inline(k) ?? '/city/' + k
