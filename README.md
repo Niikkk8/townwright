@@ -27,8 +27,9 @@ Edits show up straight away. To see who made them, start Claude Code in that rep
 - Claude and each helper it sends out drive a truck in their own colour to the file they are working on. A new file gets an empty plot, a crane, scaffolding and a crew, and goes up at its real height. An edit puts scaffolding on the floors that hold the changed lines, and the new lines stay lit.
 - The camera goes to whoever is building and back out when they are done. Move, and it is yours; `F` hands it back.
 - The code on the scaffolding is typed out for you to read. Claude Code reports an edit once it is made, so you see it a moment after, not key by key.
-- **When Claude stops to ask you something**, its tag turns yellow and the browser tab says "Claude needs you". You answer in the terminal.
+- **When Claude stops to ask you something, the whole city stops.** Cars, trains and people stand still, the light drops, one sign turns yellow and the browser tab says "Claude needs you". You answer in the terminal.
 - Trains join folders that import each other, bridges join files in the same block, and cable cars join files across the city.
+- **Changes** lists every file Claude has touched since you opened the page, with the lines added and taken out. Click one to see them in place. `N` goes to the next change, through every file.
 - Click a building to read the file, open it in VS Code or Cursor, or copy a question about it for Claude.
 - **Knock it down** shows what would break: that file falls, then everything that imports it, then everything that imports those. Nothing on your disk is touched, and one button puts it back.
 - Three looks: night, stone and brick, and handmade.
@@ -43,6 +44,7 @@ Edits show up straight away. To see who made them, start Claude Code in that rep
 | Double-click a street | walk there: mouse to look, `E` to open the file ahead, `Space` to jump |
 | `/` | find a file |
 | `F` | follow whoever is working |
+| `N` | next change |
 | `Esc` | close the file |
 
 A city holds up to 2,500 files. In a bigger repo the smallest ones are left out, and it says how many.
