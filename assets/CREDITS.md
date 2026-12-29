@@ -38,4 +38,4 @@ Everything else in the drawing is made by the code in `stage/`.
 
 ## Photographs in the city
 
-Brick, stone, plaster, concrete, paving, roof tiles, slates, asphalt, wood, the day sky, and the artist's workshop behind the handmade city are by [Poly Haven](https://polyhaven.com), CC0: red_brick_03, red_bricks_04, white_sandstone_blocks_02, painted_plaster_wall, concrete_wall_008, concrete_pavement, clay_roof_tiles_02, roof_slates_03, bitumen, clean_asphalt, wood_table_001, kloofendal_48d_partly_cloudy_puresky, artist_workshop.
+Brick, stone, plaster, concrete, paving, roof tiles, slates, asphalt, wood, the day sky, and the artist's workshop behind the handmade city are by [Poly Haven](https://polyhaven.com), CC0: red_brick_03, red_bricks_04, white_sandstone_blocks_02, painted_plaster_wall, concrete_wall_008, concrete_pavement, clay_roof_tiles_02, roof_slates_03, bitumen, clean_asphalt, wood_table_001, kloppenheim_06_puresky, artist_workshop.

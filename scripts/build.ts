@@ -13,10 +13,10 @@ const r = await build({ plugins: [models], entryPoints: [fileURLToPath(at(SRC + 
 // top level await needs a module, a plain script tag needs a function
 writeFileSync(at(DIST + 'app.js'), `/*! three.js, MIT, (c) three.js authors */\n(async()=>{${r.outputFiles[0].text}})()`)
 const FONTS = [...(process.argv[2] === 'paint' ? [['Bowlby One', 400, 'bowlby-one']] : []), ['JetBrains Mono', 600, 'jetbrains-mono'], ['Familjen Grotesk', 400, 'familjen-grotesk'], ['Familjen Grotesk', 600, 'familjen-grotesk'], ['Familjen Grotesk', 700, 'familjen-grotesk']]
-const css = FONTS.map(([n, w, p]) => `@font-face{font-family:"${n}";font-weight:${w};src:url(data:font/woff2;base64,${readFileSync(at(`node_modules/@fontsource/${p}/files/${p}-latin-${w}-normal.woff2`)).toString('base64')}) format("woff2")}`).join('\n')
+const faces = (l) => l.map(([n, w, p]) => `@font-face{font-family:"${n}";font-weight:${w};src:url(data:font/woff2;base64,${readFileSync(at(`node_modules/@fontsource/${p}/files/${p}-latin-${w}-normal.woff2`)).toString('base64')}) format("woff2")}`).join('\n'), css = faces(FONTS), SIGNS = [['Overpass', 400, 'overpass'], ['Overpass', 500, 'overpass'], ['Overpass', 600, 'overpass'], ['Overpass', 700, 'overpass'], ['Overpass Mono', 400, 'overpass-mono']] // drawn from road sign lettering
 writeFileSync(at(DIST + 'index.html'), readFileSync(at(SRC + 'index.html'), 'utf8').replaceAll('%NAME%', NAME).replace('%FONTS%', () => css))
 // the licences of what ends up inside the page
-const LIC = [['three.js', 'three/LICENSE'], ['routed-gothic', '../assets/fonts/RoutedGothic-LICENSE.md'], ...[...new Set(FONTS.map((f) => f[2]))].map((p) => [p, `@fontsource/${p}/LICENSE`])]
+const LIC = [['three.js', 'three/LICENSE'], ['routed-gothic', '../assets/fonts/RoutedGothic-LICENSE.md'], ...[...new Set([...FONTS, ...SIGNS].map((f) => f[2]))].map((p) => [p, `@fontsource/${p}/LICENSE`])]
 writeFileSync(at(DIST + 'licenses.txt'), LIC.map(([n, p]) => `==== ${n}\n\n${readFileSync(at('node_modules/' + p), 'utf8').trim()}\n`).join('\n') + `\n==== 3D models\n\n${readFileSync(at('assets/CREDITS.md'), 'utf8').trim()}\n`)
 // lettering of the drawing (?look=blueprint): traced from a draughtsman's template. Its plain dress comes first, so that the page can override it.
 const DRAWN = `\n@font-face{font-family:"Routed Gothic";font-weight:400;src:url(data:font/ttf;base64,${readFileSync(at('assets/fonts/RoutedGothic-Regular.ttf')).toString('base64')}) format("truetype")}
@@ -32,7 +32,7 @@ if (DIST === 'dist-model/') {
 if (DIST === 'dist-model/') {
   const c = await build({ entryPoints: [fileURLToPath(at('city/main.ts'))], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, legalComments: 'none' })
   writeFileSync(at(DIST + 'city.js'), `/*! three.js, MIT, (c) three.js authors */\n(async()=>{${c.outputFiles[0].text}})()`)
-  writeFileSync(at(DIST + 'city.html'), readFileSync(at('city/index.html'), 'utf8').replaceAll('%NAME%', NAME).replace('%FONTS%', () => css))
+  writeFileSync(at(DIST + 'city.html'), readFileSync(at('city/index.html'), 'utf8').replaceAll('%NAME%', NAME).replace('%FONTS%', () => faces(SIGNS)))
   cpSync(at('assets/city/'), at(DIST + 'city/'), { recursive: true })
 }
 // the program: one file for Node, and the hook beside it. Both are as far from the package's root as their source is, so that

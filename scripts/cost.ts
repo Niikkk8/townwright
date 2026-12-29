@@ -1,8 +1,12 @@
-import { open } from './browser.ts'
-const { b, p } = await open(process.argv[2] + '?manual', { w: 1920, h: 1080 })
-console.log(await p.evaluate(() => { const T = town, gl = T.renderer.getContext(), px = new Uint8Array(4), out = {}
-  for (let i = 0; i < 30; i++) T.frame(1 / 30, false)
-  const ms = (f, n = 14) => { f(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const a = performance.now(); for (let i = 0; i < n; i++) { f(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px) } return +((performance.now() - a) / n).toFixed(1) }
-  const R = () => T.renderer.render(T.scene, T.cam), all = (o) => { const w = {}; w.full = ms(R); w.shadow = +(ms(() => { T.renderer.shadowMap.needsUpdate = true; R() }) - w.full).toFixed(1); w.heights = ms(() => T.light.heights()); w.cpu = ms(() => T.frame(1 / 60, false))
-    for (const [k, m] of [['boards', [...T.town.lines.values()].map((x) => x.m)], ['boxes', [T.town.box.m]], ['trees', [T.town.kit.ball.m, T.town.kit.stem.m]], ['life', [T.life.set]], ['sea', [T.scene.children.find((c) => c.geometry?.type === 'CircleGeometry')]]]) { m.forEach((x) => (x.visible = false)); w['no ' + k] = ms(R); m.forEach((x) => (x.visible = true)) } out[o] = w }
-  all('map'); T.act.follow(); for (let i = 0; i < 480; i++) T.frame(1 / 30, false); all('wall'); return JSON.stringify(out, null, 1) })); await b.close()
+// What each part of the picture costs the graphics chip. Frames with and without it alternate, so heat and battery cannot skew it. npx tsx scripts/cost.ts page.html look
+import { createRequire } from 'node:module'
+const { chromium } = createRequire(import.meta.url)('../../oper8/node_modules/.pnpm/@playwright+test@1.65.2/node_modules/@playwright/test')
+const [, , page, look = '1'] = process.argv, b = await chromium.launch({ channel: 'chromium', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: 1920, height: 1080 } }); p.on('pageerror', (x) => console.log('ERR', x.message)); setTimeout(async () => { console.log('out of time'); await b.close(); process.exit() }, 50000)
+await p.goto(/^http/.test(page) ? page : 'file:///' + page); await p.waitForFunction(() => window.ready); await p.evaluate((i) => world(i), +look); await p.waitForTimeout(1500)
+console.log(await p.evaluate(async () => {
+  stopTune(); const X = gl.getExtension('EXT_disjoint_timer_query_webgl2'), one = async () => { await new Promise((r) => setTimeout(r, 0)); const q = gl.createQuery(); gl.beginQuery(X.TIME_ELAPSED_EXT, q); frame(0.001); gl.endQuery(X.TIME_ELAPSED_EXT); while (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) await new Promise((r) => setTimeout(r, 1)); return gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6 }, mid = (l) => l.sort((a, b) => a - b)[l.length >> 1]
+  const ab = async (name, off, on, n = 7) => { const A = [], B = []; for (let i = 0; i < n; i++) { off(); B.push(await one()); on(); A.push(await one()) } return `${name.padEnd(34)} with ${mid(A).toFixed(1)}  without ${mid(B).toFixed(1)}` }
+  const s = W().s, by = new Map(), out = []; for (let i = 0; i < 20; i++) await one(); s.traverse((m) => { if (!m.isMesh || !m.layers) return; const k = m.geometry.attributes.vf ? 'buildings and ground' : m.isInstancedMesh ? 'inst ' + m.geometry.id + ' ' + (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3 + ' tris' : 'other'; by.get(k)?.push(m) ?? by.set(k, [m]) })
+  const vis = (l, v) => l.forEach((m) => m.layers.set(v ? 0 : 5)); forceRes(0.75); for (const [k, l] of by) if (l.length > 3 || k === 'other' || l.some((m) => m.count > 200)) out.push(await ab(`${k} x${l.reduce((a, m) => a + (m.count ?? 1), 0)}`, () => vis(l, 0), () => vis(l, 1)))
+  const all = [...by.values()].flat(); out.push(await ab('everything', () => vis(all, 0), () => vis(all, 1))); out.push(await ab('size .75 against .5', () => forceRes(0.5), () => forceRes(0.75), 8)); return out.join('\n') }))
+await b.close(); process.exit()
