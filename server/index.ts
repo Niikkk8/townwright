@@ -6,18 +6,18 @@ import { createWriteStream, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Town } from './town.ts'
-import { tapestryPage } from './tapestry.ts'
 
 const DIST = fileURLToPath(new URL('../dist-model/', import.meta.url))
-const PAGES = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/stage': ['stage.html', 'text/html; charset=utf-8'], '/stage.js': ['stage.js', 'text/javascript; charset=utf-8'] }
+const PAGES = { '/': ['city.html', 'text/html; charset=utf-8'], '/city.js': ['city.js', 'text/javascript; charset=utf-8'], '/blueprint': ['stage.html', 'text/html; charset=utf-8'], '/town': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/stage': ['stage.html', 'text/html; charset=utf-8'], '/stage.js': ['stage.js', 'text/javascript; charset=utf-8'] }
+const PHOTO = /^\/city\/[a-z0-9]+\.(jpg|bin)$/ // the photographs of brick, stone and sky
 const HEAD = {
   'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY', 'cross-origin-resource-policy': 'same-origin',
-  'content-security-policy': "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'",
+  'content-security-policy': "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'",
 }
 const MAX_BODY = 24e6 // Edit payloads carry the whole original file
 
 export async function serve({ root, port, record = null, watch, log = () => {} }) {
-  const file = record && path.resolve(record), town = new Town(root, { hide: file }).scan()
+  const file = record && path.resolve(record), town = await new Town(root, { hide: file }).load()
   const clients = new Set()
   const started = Date.now()
   let tape = null
@@ -46,18 +46,14 @@ export async function serve({ root, port, record = null, watch, log = () => {} }
     if (req.method !== 'GET') return end(405)
     if (url === '/stream') {
       res.writeHead(200, { ...HEAD, 'content-type': 'text/event-stream' })
-      res.write(`data: ${JSON.stringify(town.snapshot())}\n\n`)
+      res.write(`data: ${JSON.stringify({ ...town.snapshot(), root: town.root.split(path.sep).join('/') })}\n\n`) // the folder is for "open in your editor"; a recording never holds it
       clients.add(res)
       const beat = setInterval(() => res.write(': hi\n\n'), 20000)
       return req.on('close', () => { clearInterval(beat); clients.delete(res) })
     }
-    if (url === '/tapestry') {
-      // asked for on purpose, so it is made from the history as it is now
-      try { return end(200, tapestryPage(town.root).html, 'text/html; charset=utf-8') } catch (e) { log(e.message); return end(500, 'No tapestry. Run: npm run build') }
-    }
-    const page = PAGES[url]
+    const page = PHOTO.test(url) ? [url.slice(1), url.endsWith('.jpg') ? 'image/jpeg' : 'application/octet-stream'] : PAGES[url]
     if (!page) return end(404)
-    try { end(200, await readFile(path.join(DIST, page[0])), page[1]) } catch { end(500, 'Not built yet. Run: npm run build') }
+    try { end(200, await readFile(path.join(DIST, page[0])), page[1]) } catch { end(PHOTO.test(url) ? 404 : 500, 'Not built yet. Run: npm run build') }
   })
   await new Promise((ok, no) => { srv.once('error', no); srv.listen(port, '127.0.0.1', ok) })
   if (file) { // only now: a second start on a busy port must not wipe the first one's recording

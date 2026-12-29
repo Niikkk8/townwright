@@ -81,4 +81,4 @@ const looks = {
     wall: '#0d0a1c', tint: 0.16, muted: '#3b2d66', rough: 0.25, metal: 0.8, bloom: 0.85, env: 0.35,
   },
 }
-export const LOOK = looks[new URLSearchParams(globalThis.location?.search).get('look')] ?? night
+export const LOOK = looks[new URLSearchParams(globalThis.location?.search).get('look')] ?? looks.blueprint

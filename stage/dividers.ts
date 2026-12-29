@@ -84,6 +84,7 @@ export class Dividers {
     const n = this.rank()
     if (open && f.by?.bot === this && (this.state === 'write' || this.state === 'think')) { const at = this.edge(world, f); at.y = Math.max(0.05, at.y - 0.8 * this.s); return { mode: 'edge', at, key: 'edge ' + f.path } }
     if (this.state === 'read' && f.tower.top > 1.6) return { mode: 'wall', at: V(f.pos.x + f.tower.wide / 2 + 0.04, Math.max(0.6, f.tower.top * 0.92 - n * 1.6), f.pos.z + 0.16), key: `wall ${f.path} ${n}` }
+    if (this.state === 'wait') return { mode: 'ground', at: V(f.pos.x + 3.1, 0, f.pos.z + 2.4 + n * 1.5) }
     if (this.state === 'run') return { mode: 'ground', at: V(f.pos.x + 2.75 + n * 2.4, 0, f.pos.z + 2.3) }
     return { mode: 'ground', at: V(f.pos.x + 3.3 - (n % 2) * 0.2, 0, f.pos.z + 0.6 + n * 1.5) }
   }
@@ -165,6 +166,13 @@ export class Dividers {
     o.H.lerpVectors(o.N, o.P, 0.5); o.H.y = Math.sqrt(Math.max(0.02, L * L - gap * gap)) + (this.bob ?? 0)
     if (this.tilt) o.H.add(this.tilt)
     if (this.trip || this.split > 0) return
+    if (this.state === 'wait') { // the pencil leg goes up, like a hand, and waves
+      const w = Math.sin(t * 7) * 0.13 * s, up = this.raise = (this.raise ?? 0) + (1 - (this.raise ?? 0)) * Math.min(1, this.dt * 7)
+      o.H.set(o.N.x + 0.16 * s, LEG * 0.97 * s + Math.abs(Math.sin(t * 3.5)) * 0.05 * s, o.N.z)
+      o.K.set(o.H.x + 0.62 * s, o.H.y + (0.32 * up - 0.3) * s, o.H.z + 0.05); o.P.set(o.H.x + (0.62 + 0.12 * up) * s + w, o.H.y + (1.35 * up - 0.7) * s, o.H.z + 0.08)
+      return
+    }
+    this.raise = 0
     if (this.state !== 'done') { // from one foot to the other
       const k = Math.sin(t * 2.3), up = Math.max(0, Math.abs(k) - 0.35) * 0.2 * s
       o.H.x += k * 0.2 * s; if (k > 0) o.N.y += up; else o.P.y += up

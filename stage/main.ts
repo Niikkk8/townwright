@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { LOOK } from './look.ts'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { live } from '../web/feed.ts'
+import { live, Tape, tapeIn } from '../web/feed.ts'
 import { Bot, COLOURS, loadBot } from './bots.ts'
 import { Camera } from './camera.ts'
 import { hud } from './hud.ts'
@@ -26,6 +26,7 @@ import { Dividers } from './dividers.ts'
 import { Works } from './works.ts'
 import { Entourage } from './entourage.ts'
 import { Idle } from './idle.ts'
+import { Wreck } from './wreck.ts'
 
 const view = document.getElementById('view')
 const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true, powerPreference: 'high-performance' })
@@ -57,7 +58,7 @@ const old = LOOK.draft ? null : { sky: sky(scene), ground: ground(scene), traffi
 let clock = 0
 
 await Promise.all(['600 24px "JetBrains Mono"', '400 24px "Familjen Grotesk"', '700 24px "Familjen Grotesk"', ...(LOOK.draft ? [`400 24px "${LOOK.face}"`] : [])].map((f) => document.fonts.load(f)))
-const robot = await loadBot()
+const robot = LOOK.draft ? null : await loadBot()
 // the drawing: three batches that hold every line, wash and letter, and the sheet they are on
 const ink = LOOK.draft ? new Ink(scene) : null, fill = ink && new Fill(scene, ink), letters = ink && new Letters(scene, ink), paper = ink && new Paper(scene, ink, letters)
 if (LOOK.draft) document.body.classList.add('draft')
@@ -70,18 +71,31 @@ const changed = new Map() // path -> lines added since the page opened
 
 let world = null
 const agents = new Map() // id -> { id, kind, state, path, bot, name, line }
-const ui = hud({ pick: (id) => cam.follow(id), mode: (m) => cam.set(m), goto: (f) => cam.focus(f), at: (x, z) => cam.walkTo(x, z) })
+const ui = hud({ pick: (id) => cam.follow(id), mode: (m) => (m === 'walk' ? cam.walkTo(cam.at.x, cam.at.z, cam.file ?? (cam.mode === 'overview' ? cam.main() : null)) : cam.set(m)), goto: (f) => cam.focus(f), at: (x, z) => cam.walkTo(x, z) })
 const cam = new Camera(eye, view, () => world, agents, ui)
 cam.fog = scene.fog
 // what works, walks and idles on the drawing. They hear of everything that happens through on[name](data).
 const ctx = { scene, eye, renderer, ink, fill, letters, paper, links, agents, cam, ui, fx, sound, facts, world: () => world, busy: () => [...agents.values()].some((a) => !a.gone && a.state !== 'done') }
 const crew = LOOK.draft ? [new Works(ctx), new Entourage(ctx), new Idle(ctx)] : []
+ctx.works = crew[0]
+const wreck = LOOK.draft ? new Wreck(ctx) : null
+if (wreck) crew.push(wreck)
+// X: knock down what is pointed at, stood in front of or being read, or else the file most others lean on. X again: put it back
+function knock() {
+  if (!wreck || !world || world.now < 5) return
+  if (wreck.active) return wreck.stop()
+  if ([...world.files.values()].some((f) => f.typing)) return ui.say('Wait for the writing to finish', '#ffb020')
+  const f = cam.over ?? (cam.mode === 'read' ? cam.file : cam.mode === 'walk' ? cam.facing : null) ?? cam.main()
+  if (cam.mode === 'read') cam.walkTo(0, 0, f)
+  wreck.start(f)
+}
+cam.knock = knock; for (const id of ['knock', 'mend']) document.getElementById(id).addEventListener('click', (e) => { knock(); e.currentTarget.blur() })
 const tell = (name, data) => { if (LOOK.draft) for (const c of [...crew, ui]) c.on?.[name]?.(data) }
 const Body = LOOK.draft ? Dividers : Bot
 const show = LOOK.draft ? null : fx // the beams, rings and shards of the other looks
 const edits = new Map() // path -> { n, plus, minus } since the page opened
 
-const NAMES = { main: 'Claude' }
+const NAMES = { main: 'Claude', 'general-purpose': 'Helper' }
 const nameOf = (kind) => {
   const base = NAMES[kind] ?? kind, same = [...agents.values()].filter((a) => a.kind === kind).length
   return same ? `${base} ${same + 1}` : base
@@ -120,11 +134,12 @@ function agent(m) {
   }
   const before = a.state
   a.state = a.bot.state = m.state; a.path = path
+  if (before !== m.state && m.state === 'wait') { sound.bell(); cam.needs(a.id) }
   if (before !== m.state) {
     if (m.state === 'done') tell('done', { agent: a, files: a.id.includes('/') ? [] : [...edits].map(([p, e]) => ({ f: world.files.get(p), plus: e.plus, minus: e.minus })).filter((q) => q.f) })
     if (m.state === 'run') tell('command', { agent: a })
   }
-  tell('agent', { agent: a })
+  tell('agent', { agent: a }); ui.waiting([...agents.values()].filter((q) => q.state === 'wait' && !q.gone).length)
   if (path && world.files.has(path)) { a.bot.file = world.files.get(path); a.since = world.now }
   if (m.state === 'write' || (m.state === 'read' && a.bot.file)) cam.busy(a.id)
 }
@@ -265,7 +280,7 @@ function apply(m) {
   else if (m.type === 'leave') {
     const a = agents.get(m.id)
     if (!a) return
-    a.bot.leaving = 0.001; a.gone = true
+    a.bot.leaving = 0.001; a.gone = true; ui.waiting([...agents.values()].filter((q) => q.state === 'wait' && !q.gone).length)
     tell('leave', { agent: a, boss: (a.bot.parent && agents.get(m.id.split('/')[0])) || null })
     const boss = a.bot.parent && agents.get(m.id.split('/')[0])
     if (boss && !boss.gone) fx.orb(above(a.bot.root.position, 0.6), () => above(boss.bot.root.position, 0.8), a.colour, 1.2, () => { fx.burst(above(boss.bot.root.position, 0.8), a.colour, 60, 2.5); sound.home(); ui.say(`${a.name} reported back`, a.colour) })
@@ -286,8 +301,9 @@ function draw(dt) {
   for (const c of crew) c.update(dt, clock)
   // one building at a time carries its dimensions: the one pointed at, read, worked on, or stood next to
   let near = cam.over ?? (cam.mode === 'read' ? cam.file : cam.mode === 'follow' ? agents.get(cam.who)?.bot.file : null)
-  if (!near && cam.mode === 'walk') { let best = 9; for (const f of world.files.values()) { const d = Math.hypot(f.node.position.x - cam.at.x, f.node.position.z - cam.at.z); if (d < best) { best = d; near = f } } }
+  if (!near && cam.mode === 'walk') near = cam.facing
   world.hover = cam.over ?? null
+  if (wreck.active) near = null
   world.measure(near?.tower && !near.soon && !(near.fresh && near.typing) && world.files.has(near.path) && world.now > 5 ? near : null)
   ink.update(dt, eye, { width: innerWidth, height: innerHeight, ratio: renderer.getPixelRatio() })
   fill.update(); letters.update(dt, Math.asin(Math.max(-1, Math.min(1, -eye.getWorldDirection(facing).y))), ink)
@@ -295,6 +311,7 @@ function draw(dt) {
 
 function frame(dt) {
   if (!world) return
+  play(dt)
   cam.update(dt)
   world.update(dt, eye)
   links.update(world)
@@ -324,7 +341,17 @@ function warmUp() {
 }
 warmUp()
 
-live({ message: apply, lost: () => ui.lost(true), found: () => ui.lost(false) })
+// a recording inside the page plays by itself, waits for whoever is still typing, and starts again when it is over
+const tape = await tapeIn(document)
+let player = null, rest = 0
+const typing = () => [...world.files.values()].some((f) => f.typing)
+function play(dt) {
+  if (!player || world.now < 6 || wreck?.active) return
+  player.update(dt, (m) => (m.type === 'edit' || m.type === 'leave' || m.state === 'done' || (m.type === 'agent' && [...world.files.values()].some((f) => f.typing && f.by?.id === m.id))) && typing())
+  if (!player.playing && (rest += dt) > 9) begin()
+}
+function begin() { rest = 0; player = new Tape(tape, apply); apply(tape.town) }
+if (tape) { document.body.classList.add('taped'); begin() } else live({ message: apply, lost: () => ui.lost(true), found: () => ui.lost(false) })
 let last = performance.now()
 const manual = new URLSearchParams(location.search).has('manual')
 if (!manual) renderer.setAnimationLoop((t) => { frame(Math.min(0.05, Math.max(0, (t - last) / 1000))); last = t })

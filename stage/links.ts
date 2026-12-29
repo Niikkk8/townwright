@@ -4,8 +4,9 @@ import { LOOK } from './look.ts'
 import { STYLE, run, seg } from './ink.ts'
 
 // relative paths, and the usual aliases for the source root (@/x, ~/x)
-const IMPORT = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*|^\s*import\s+)['"]((?:\.{1,2}|@|~)\/[^'"]+)['"]/gm
-const ENDS = ['', '.js', '.mjs', '.ts', '.tsx', '.jsx', '.cjs', '/index.js', '/index.mjs', '/index.ts', '/index.tsx']
+const PY = /^[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n]+)|import[ \t]+([\w., \t]+))/gm
+const IMPORT = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*|^\s*import\s+)['"]([^'"\n]+)['"]/gm
+const ENDS = ['', '.d.ts', '.mts', '.cts', '.vue', '.svelte', '.js', '.mjs', '.ts', '.tsx', '.jsx', '.cjs', '/index.js', '/index.mjs', '/index.ts', '/index.tsx']
 
 const join = (from, rel) => {
   const out = from.split('/').slice(0, -1)
@@ -18,14 +19,49 @@ const alias = (from, rest) => {
   for (let i = parts.length; i >= 0; i--) { const at = parts.slice(0, i).join('/'); out.push((at ? at + '/' : '') + rest, (at ? at + '/' : '') + 'src/' + rest) }
   return out
 }
+// 'from a.b import c' in Python: from the folder of the file up, whichever has it
+function python(f, files, hit) {
+  const at = f.path.split('/').slice(0, -1), find = (base) => [base + '.py', base + '/__init__.py'].find((p) => files.has(p))
+  for (const m of f.lines.join('\n').matchAll(PY)) {
+    const dots = /^\.*/.exec(m[1] ?? '')[0].length
+    for (const mod of m[3] ? m[3].split(',').map((s) => s.trim().split(/\s/)[0]) : [m[1].slice(dots)]) {
+      const parts = mod.split('.').filter(Boolean), names = m[2] ? m[2].replace(/[()\\]|#.*$/gm, ' ').split(',').map((s) => s.trim().split(/\s/)[0]).filter((s) => /^\w+$/.test(s)) : []
+      const roots = dots ? [at.slice(0, at.length - dots + 1)] : at.map((_, i) => at.slice(0, at.length - i)).concat([[]])
+      for (const r of roots) {
+        const base = [...r, ...parts].join('/'), subs = names.map((n) => find((base ? base + '/' : '') + n)).filter(Boolean), own = base && find(base)
+        if (subs.length || own) { for (const s of subs) hit(s); if (own && subs.length < names.length + (names.length ? 0 : 1)) hit(own); break }
+      }
+    }
+  }
+}
+// packages of this repo that import each other by name (@shop/api): name -> [folder, its package.json]
+function packages(files) {
+  const all = new Map()
+  for (const f of files.values()) if (/(^|\/)package\.json$/.test(f.path)) try { const p = JSON.parse(f.lines.join('\n')); if (typeof p.name === 'string' && p.name) all.set(p.name, [f.path.slice(0, -'package.json'.length), p]) } catch {}
+  return all
+}
+const first = (v) => (typeof v === 'string' ? v : v && typeof v === 'object' ? first(v.source ?? v.import ?? v.default ?? v.require ?? Object.values(v)[0]) : null)
+// what a package's front door is built to (dist/src/index.js) is not in the repo: look for the source it comes from
+function inside([dir, p], rest) {
+  const x = p.exports, to = rest ? first(x?.['./' + rest]) : first(typeof x === 'object' && x && '.' in x ? x['.'] : typeof x === 'string' ? x : null) ?? p.module ?? p.main
+  const out = []
+  if (to) { const t = String(to).replace(/^\.\//, ''), bare = t.replace(/^(dist|build|lib|out)\//, ''); for (const q of [t, bare, 'src/' + bare]) out.push(dir + q) }
+  for (const q of rest ? [rest, 'src/' + rest] : ['src/index', 'index']) out.push(dir + q)
+  return out
+}
 export function graph(files) {
+  const named = packages(files)
   const users = new Map() // path -> set of paths that import it
   for (const f of files.values()) {
+    const note = (hit) => { if (hit && hit !== f.path) (users.get(hit) ?? users.set(hit, new Set()).get(hit)).add(f.path) }
+    if (f.path.endsWith('.py')) { python(f, files, note); continue }
+    if (!/\.([cm]?[jt]sx?|vue|svelte|astro|css|scss)$/.test(f.path)) continue // an example in a README imports nothing
     for (const m of f.lines.join('\n').matchAll(IMPORT)) {
-      const bases = m[1][0] === '.' ? [join(f.path, m[1])] : alias(f.path, m[1].slice(2))
+      const s = m[1], parts = s.split('/'), name = s[0] === '@' ? parts.slice(0, 2).join('/') : parts[0]
+      const bases = /^\.{1,2}(\/|$)/.test(s) ? [join(f.path, s)] : /^[@~]\//.test(s) ? alias(f.path, s.slice(2)) : named.has(name) ? inside(named.get(name), s.slice(name.length + 1)) : []
       let hit = null
-      for (const base of bases) if ((hit = ENDS.map((e) => base + e).find((p) => files.has(p)))) break
-      if (hit && hit !== f.path) (users.get(hit) ?? users.set(hit, new Set()).get(hit)).add(f.path)
+      for (const base of bases) if ((hit = ENDS.map((e) => base + e).find((p) => files.has(p)) ?? (/\.[cm]?jsx?$/.test(base) ? ENDS.map((e) => base.replace(/\.[cm]?jsx?$/, '') + e).find((p) => files.has(p)) : null))) break // './x.js' is how TypeScript writes x.ts
+      note(hit)
     }
   }
   return users

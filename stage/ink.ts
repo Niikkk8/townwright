@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { LOOK } from './look.ts'
 
 export const STYLE = { solid: 0, hidden: 1, centre: 2, phantom: 3, flow: 4, back: 5 } // back: solid, but dashed while the lamp shines through
-const SLOTS = 1024, WIDE = 14
+const SLOTS = 4096, WIDE = 14
 const seen = new Map()
 export const rgb = (hex) => { // a colour as it is written, not made linear: the drawing is never lit
   if (typeof hex !== 'string') return hex
@@ -59,16 +59,26 @@ export function batch(scene, base, rows, parts, material, order) {
 // what every shader of the drawing needs to know about a slot
 export const PLACE = `
 uniform highp sampler2D slots;
-vec4 s0, s1, s2;
-void slot(float n){ int i = int(n + .5); s0 = texelFetch(slots, ivec2(i, 0), 0); s1 = texelFetch(slots, ivec2(i, 1), 0); s2 = texelFetch(slots, ivec2(i, 2), 0); }
+vec4 s0, s1, s2, s3;
+void slot(float n){ int i = int(n + .5); s0 = texelFetch(slots, ivec2(i, 0), 0); s1 = texelFetch(slots, ivec2(i, 1), 0); s2 = texelFetch(slots, ivec2(i, 2), 0); s3 = texelFetch(slots, ivec2(i, 3), 0); }
 vec3 turn(vec3 p){ float c = cos(s1.x), s = sin(s1.x); return vec3(p.x * c + p.z * s, p.y, p.z * c - p.x * s); }
-vec3 place(vec3 p){ return s0.xyz + turn(vec3(p.x, p.y * s0.w, p.z)); }
+// s3, while it is being knocked down (wreck.ts): how far it leans, which way, how far its floors have slipped, how red
+vec3 place(vec3 p){
+  vec3 q = vec3(p.x, p.y * s0.w, p.z);
+  if (s3.z > 0.) {
+    q.x += s3.z * sin(p.y * 2.7 + s3.y * 5.) * min(1., p.y); q.z += s3.z * .55 * cos(p.y * 3.9 + s3.y * 3.) * min(1., p.y);
+    vec2 d = vec2(sin(s3.y), cos(s3.y)), c = vec2(0., -1.2); float u = dot(q.xz - c, d) - 1.2, a = cos(s3.x), b = sin(s3.x), y = q.y;
+    q.xz += d * (u * a + y * b - u); q.y = max(.01, y * a - u * b);
+  }
+  return s0.xyz + turn(q);
+}
+vec3 ruin(vec3 c){ return mix(c, vec3(.8, .3, .21), s3.w); }
 `
 
 export class Ink {
   constructor(scene, { max = 60000 } = {}) {
-    this.data = new Float32Array(SLOTS * 3 * 4)
-    this.slots = new THREE.DataTexture(this.data, SLOTS, 3, THREE.RGBAFormat, THREE.FloatType); this.slots.needsUpdate = true
+    this.data = new Float32Array(SLOTS * 4 * 4)
+    this.slots = new THREE.DataTexture(this.data, SLOTS, 4, THREE.RGBAFormat, THREE.FloatType); this.slots.needsUpdate = true
     this.spare = Array.from({ length: SLOTS - 1 }, (_, i) => SLOTS - 1 - i) // slot 0 is the sheet itself and never moves
     this.move(0, {}); this.state(0, { drawn: 1 })
     this.lamp = new THREE.Vector4(0, 6, 0, 0) // x, half width, strength (0 is off): see fill.ts
@@ -112,7 +122,7 @@ void main(){
   // dashes get longer with distance instead of turning into a shimmer
   float unit = len / max(.001, full * (to - from));
   kind = vec2(style, exp2(max(0., ceil(log2(9. * ratio / max(.001, unit))))));
-  c = mix(tint.rgb, s2.rgb, s2.a);
+  c = ruin(mix(tint.rgb, s2.rgb, s2.a));
   c = mix(blue, c, s1.w * fade * (look.x < 1.7 ? mix(1., .55, smoothstep(34., 100., dist)) : mix(1.14, .86, smoothstep(36., 110., dist))) * min(1., look.x));
 }`, fragmentShader: `
 uniform float t; uniform vec4 lamp;
@@ -130,9 +140,10 @@ void main(){
 }` }), 3)
   }
   slot() { const n = this.spare.pop(); if (n === undefined) return 0; this.move(n, {}); this.state(n, { drawn: 1, boil: 0, alpha: 1, tint: null }); return n } // 0 when there are none left: stay on the sheet
-  free(n) { if (n) { this.state(n, { alpha: 0 }); this.spare.push(n) } }
+  free(n) { if (n) { this.state(n, { alpha: 0 }); this.ruin(n, null); this.spare.push(n) } }
   put(i, v) { if (this.data[i] !== Math.fround(v)) { this.data[i] = v; this.slots.needsUpdate = true } }
   move(n, { x = 0, y = 0, z = 0, sy = 1, yaw = 0 }) { this.put(n * 4, x); this.put(n * 4 + 1, y); this.put(n * 4 + 2, z); this.put(n * 4 + 3, sy); this.put((SLOTS + n) * 4, yaw) }
+  ruin(n, r) { const i = (SLOTS * 3 + n) * 4; this.put(i, r?.lean ?? 0); this.put(i + 1, r?.way ?? 0); this.put(i + 2, r?.buckle ?? 0); this.put(i + 3, r?.red ?? 0) }
   state(n, { drawn, boil, alpha, tint }) {
     const i = (SLOTS + n) * 4, j = (SLOTS * 2 + n) * 4
     if (drawn !== undefined) this.put(i + 1, drawn)

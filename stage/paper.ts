@@ -174,9 +174,11 @@ export class Paper {
       segs.push(seg([a - k, y, c], [b + k, y, c], o), seg([b, y, c - k], [b, y, e + k], o), seg([a, y, c - k], [a, y, e + k], o), seg([a - k, y, e], [gate - 0.9, y, e], o), seg([gate + 0.9, y, e], [b + k, y, e], o))
       for (const s of [-0.9, 0.9]) segs.push(seg([gate + s, y, e - 0.35], [gate + s, y, e + 0.35], o)) // the gate, where its roads come out
       let lines = 0; for (const f of d.files) lines += f.lines.length
-      const name = (d.folder || world.name) + '/', rest = `${d.files.length} FILE${d.files.length === 1 ? '' : 'S'} · ${lines.toLocaleString('en-US')} LINE${lines === 1 ? '' : 'S'}`
+      let name = (d.folder || world.name) + '/'; const fits = (t) => this.letters.width(t, 1.75) < d.w + 2
+      while (!fits(name) && /^(…\/)?[^/]+\/./.test(name)) name = '…/' + name.replace(/^(…\/)?[^/]+\//, '') // the end of a long path says which folder it is
+      const rest = `${d.files.length} FILE${d.files.length === 1 ? '' : 'S'} · ${lines.toLocaleString('en-US')} LINE${lines === 1 ? '' : 'S'}`
       segs.push(...dim([a, y, e], [b, y, e], [0, 0, 1.05], [], { px: 1, colour: LOOK.line3, from: 0.3, to: 0.6 }))
-      const big = 1.75, small = 1.05, wide = this.letters.width(name, big), one = wide + 0.8 + this.letters.width(rest, small) < d.w + 1.6
+      const big = Math.max(1.05, Math.min(1.75, (1.75 * (d.w + 2)) / this.letters.width(name, 1.75))), small = 1.05, wide = this.letters.width(name, big), one = wide + 0.8 + this.letters.width(rest, small) < d.w + 1.6
       this.letters.put('folder ' + i, this.front, name, { at: [a, y, e + 2.75], size: big, mode: 'ground', order: [0.4, 0.7], weight: 1, minPx: 11 })
       this.letters.put('folder# ' + i, this.front, rest, { at: one ? [a + wide + 0.8, y, e + 2.75] : [a, y, e + 4], size: small, mode: 'ground', colour: LOOK.line2, order: [0.5, 0.9], weight: 1 })
     })

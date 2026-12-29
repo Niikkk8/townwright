@@ -13,6 +13,7 @@ function doing(a, brief, fit = (p) => p) {
   if (a.state === 'write') return `writing ${name}`
   if (a.state === 'read') return name ? `reading ${name}` : 'searching'
   if (a.state === 'run') return 'running a command'
+  if (a.state === 'wait') return 'needs your answer'
   if (a.state === 'done') return 'finished'
   return 'thinking'
 }
@@ -112,14 +113,14 @@ export function hud(on) {
   const map = $('map'), g = map.getContext('2d'), V = new THREE.Vector3()
   let listed = '', counted = '', last = 0, stale = true, box = null, list = $('agents').getBoundingClientRect(), told = ''
   const signs = new Map()
-  $('keys').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) on.mode(b.dataset.mode) })
+  $('keys').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b?.dataset.mode) on.mode(b.dataset.mode) })
   $('agents').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) on.pick(b.dataset.id) })
   map.addEventListener('click', (e) => {
     if (!box) return
     const r = map.getBoundingClientRect()
     on.at((e.clientX - r.left) / r.width * map.width / box.k + box.x, (e.clientY - r.top) / r.height * map.height / box.k + box.z)
   })
-  let said = 0
+  let said = 0, named = ''
   let marks = []
   const clearMarks = () => { for (const k of marks) k.node.remove(); marks = [] }
   return {
@@ -130,7 +131,14 @@ export function hud(on) {
       marks = list.map(({ at, text }) => { const node = Object.assign(document.createElement('div'), { className: 'mark', textContent: text }); node.style.setProperty('--c', colour); $('tags').append(node); return { at, node, until: performance.now() + seconds * 1000 } })
     },
     say(text, colour) { const n = $('say'); n.textContent = text; n.style.setProperty('--c', colour); n.classList.add('on'); clearTimeout(said); said = setTimeout(() => n.classList.remove('on'), 3200) },
-    title(name) { $('name').textContent = name; document.title = `${name} · stage`; stale = true },
+    title(name) { $('name').textContent = name; document.title = named = `${name} · Townwright`; stale = true },
+    waiting(n) { const w = $('needs'); if (w.hidden === !n) return; w.hidden = !n; document.title = n ? `(!) ${named}` : named },
+    wreck(w) { // the count goes up as they fall
+      const n = $('wreck'); n.hidden = !w; $('knock').setAttribute('aria-pressed', !!w)
+      if (!w) return
+      const put = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t }
+      put('without', `Without ${w.name}`); put('count_', w.all ? `${w.down} of the other ${w.of - 1} files come${w.down === 1 ? 's' : ''} down` : 'Nothing else comes down'); put('why', w.why); $('why').style.opacity = w.done || !w.all ? 1 : 0; put('mend', w.back ? 'Putting it back' : 'Put it back (X)')
+    },
     tree() { stale = true },
     // anything that is said beside the pointer. null: nothing
     tip(text, x, y) {
@@ -144,7 +152,7 @@ export function hud(on) {
       const t = $('tip'); t.hidden = !f
       if (f) { t.textContent = `${f.path}  ·  ${f.lines.length} lines`; t.style.transform = `translate(${Math.min(x + 14, innerWidth - t.offsetWidth - 8)}px, ${y + 16}px)` }
     },
-    mode(m) { for (const b of $('keys').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.mode === m) },
+    mode(m) { for (const b of $('keys').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.mode === m); $('hint').textContent = m === 'walk' ? 'W A S D to walk, drag to look round, E to read' : m === 'read' ? 'Scroll to read on, Esc to go back' : 'Click a file to read it.' },
     update(world, agents, eye, cam) {
       // folder names, big enough to read from high up
       const far = cam.dist > 20
@@ -196,7 +204,7 @@ export function hud(on) {
       if (sig !== listed) {
         listed = sig
         $('agents').replaceChildren(...rows.map(([id, name, line, colour, here]) => {
-          const b = document.createElement('button'); b.dataset.id = id; if (block) b.title = agents.get(id)?.path ?? ''; b.style.setProperty('--c', colour); if (here) b.className = 'here'
+          const b = document.createElement('button'); b.dataset.id = id; if (block) b.title = agents.get(id)?.path ?? ''; b.style.setProperty('--c', colour); b.className = [here && 'here', agents.get(id)?.state === 'wait' && 'wait'].filter(Boolean).join(' ')
           b.append(Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('span'), { textContent: line }))
           return b
         }))
@@ -210,7 +218,7 @@ export function hud(on) {
         else if (count !== counted) $('count').textContent = counted = count
       }
       if (!block) list = $('agents').getBoundingClientRect()
-      const where = cam.mode === 'read' && cam.file ? cam.file.path + ' · scroll to read, Esc to go back' : cam.mode === 'follow' && !block && agents.get(cam.who)?.path ? agents.get(cam.who).path : ''
+      const where = cam.mode === 'read' && cam.file ? cam.file.path + ' · scroll to read, Esc to go back' : cam.mode === 'walk' && cam.facing ? cam.facing.path + ' · E to read' : cam.mode === 'follow' && !block && agents.get(cam.who)?.path ? agents.get(cam.who).path : ''
       if (where !== told) $('where').textContent = told = where
       if (block) { block.parts(); box = block.plan(world, agents, eye); return }
       // the map

@@ -44,11 +44,18 @@ kbd{font:600 11px "JetBrains Mono",monospace;border:1px solid currentColor;borde
 @media(max-width:1099px){.draft #revs,.draft #plan,.draft #parts{display:none!important}.draft #block{width:300px;max-height:none}.draft #block #by{border:0}}
 @media(max-width:700px){.draft #block{left:12px;right:12px;top:12px;bottom:auto;width:auto}.draft #spot{left:12px;right:12px;top:auto;bottom:62px}.draft #keys{left:12px;right:12px;bottom:12px}.draft #keys button{flex:1;justify-content:center;min-height:40px}.draft #keys button:last-of-type{border:0}.draft #say{bottom:72px;font-size:18px;max-width:calc(100vw - 32px)}}
 @media(prefers-reduced-motion:reduce){.draft #revs li:first-child,.draft #parts{animation:none}}
+#taped{display:none}.taped #taped{display:block;left:50%;top:24px;transform:translateX(-50%);padding:8px 14px;white-space:nowrap}#needs[hidden]{display:none}#needs{left:50%;top:24px;transform:translateX(-50%);padding:10px 16px;font-size:18px;display:flex;gap:10px;align-items:center}
+.draft #needs{background:#e9c15c;font-family:inherit}.draft #agents .wait{background:#e9c15c}.draft #agents .wait span{color:var(--navy)}
+@media(max-width:900px){.taped #taped{top:auto;bottom:70px;white-space:normal;width:calc(100vw - 24px);text-align:center}}
+#wreck[hidden]{display:none}#wreck{left:24px;top:24px;width:min(400px,calc(100vw - 48px));padding:14px 18px 15px;z-index:2}#wreck p{margin:0}#without{font-size:17px;overflow-wrap:anywhere}#count_{font-size:30px;line-height:1.08;margin:5px 0 7px!important;color:#a63a27;font-variant-numeric:tabular-nums}#why{font-size:15px;min-height:19px;transition:opacity .3s}#mend{margin-top:11px;border:1.5px solid currentColor;padding:6px 12px}#mend:hover{background:#24364814}
+body:has(#wreck:not([hidden])) :is(#spot,#head,#taped){display:none!important}
 body.draft #vignette { display: block; background: radial-gradient(ellipse 75% 68% at 46% 52%, rgba(255,214,150,.07), rgba(0,0,0,0) 45%, rgba(8,12,20,.26) 100%); }
 </style></head><body><canvas id="view" tabindex="0" aria-label="Your files as panels of code, with your agents working on them"></canvas><div id="vignette"></div><div id="tags"></div><div id="tip" hidden></div><div id="say" role="status"></div>
 <div id="head" class="card"><h1 id="name">Loading</h1><p id="count"></p><p id="where"></p></div><div id="agents" class="card"></div>
-<div id="keys" class="card"><button data-mode="follow" aria-pressed="false">Follow<kbd>F</kbd></button><button data-mode="overview" aria-pressed="true">Overview<kbd>M</kbd></button><button id="sound" aria-pressed="false">Sound</button><p><kbd>W A S D</kbd> walk <kbd>Tab</kbd> next agent. Click a file to read it.</p></div>
+<div id="keys" class="card"><button data-mode="follow" aria-pressed="false">Follow<kbd>F</kbd></button><button data-mode="overview" aria-pressed="true">Overview<kbd>M</kbd></button><button data-mode="walk" aria-pressed="false">Walk<kbd>W</kbd></button><button id="knock" aria-pressed="false" title="Knock a building down and see what falls with it. No file is touched.">Knock down<kbd>X</kbd></button><button id="sound" aria-pressed="false">Sound</button><p id="hint">Click a file to read it.</p></div>
 <div id="mapbox" class="card"><canvas id="map" width="460" height="300" aria-label="Map. Click to go there."></canvas></div>
+<div id="wreck" class="card" hidden><p id="without"></p><p id="count_"></p><p id="why"></p><button id="mend">Put it back (X)</button></div>
+<button id="needs" class="card" hidden>Claude is waiting for your answer in the terminal<kbd>G</kbd></button><div id="taped" class="card">A real Claude Code session, recorded. For your own repo: <b>npx townwright</b></div>
 <div id="lost" class="card" hidden>The local server stopped. Start it again and this page reconnects.</div>
 <script src="/stage.js"></script>
 </body></html>

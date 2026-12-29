@@ -6,6 +6,7 @@ import { COLS, HEAD, LINE, PPU, WIDE, WIN, heightOf, sharp } from './screens.ts'
 import { BAR, draft, facade, fronts, plan, shell, sign, twoLines } from './tower.ts'
 import { STYLE, dim, run, seg } from './ink.ts'
 import { facts } from './facts.ts'
+import { folders } from './folders.ts'
 
 export const ACCENTS = LOOK.accents
 const GAP = 1.5, STREET = 7, PAD = 1.8, SHARP = 14, FRESH = 14, FAR = 96, NEAR = 200, OUT = 1.9
@@ -96,6 +97,8 @@ export class World {
   // folders on a grid, files in rows that all face the same way
   layout() {
     this.laid = true
+    const block = folders([...this.files.keys()], (this.cut ??= new Set()))
+    for (const f of this.files.values()) { const to = block.get(f.path); if (to !== f.folder) { f.folder = to; f.accent = this.accent(to); if (f.tower) this.mould(f) } }
     const by = new Map()
     for (const f of this.files.values()) (by.get(f.folder) ?? by.set(f.folder, []).get(f.folder)).push(f)
     const list = [...by].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).map(([folder, files]) => {
@@ -341,7 +344,7 @@ export class Drawing extends World {
   mould(f) {
     if (!f.tower) return
     f.dated = this.dated
-    const near = !!f.page?.map && !(f.fresh && f.typing), d = draft(f, { near }), away = f.slot ? null : f.node.position // out of slots: drawn straight on to the sheet
+    const near = !!f.page?.map && !(f.fresh && f.typing) && !f.wreck, d = draft(f, { near }), away = f.slot ? null : f.node.position // out of slots: drawn straight on to the sheet
     if (away) { const k = (p) => [p[0] + away.x, p[1], p[2] + away.z]; for (const s of d.segs) { s.a = k(s.a); s.b = k(s.b) } for (const b of d.boxes) { b.x += away.x; b.z += away.z } for (const n of d.names) n.at = k(n.at) }
     this.ink.set(f, f.slot, d.segs.filter((s) => !(s.far <= CLOSE))); this.ink.set(f.path + ' fine', f.slot, f.close ? d.segs.filter((s) => s.far <= CLOSE) : []); this.fill.set(f, f.slot, d.boxes)
     // floor names go into one text, so a building is one key
@@ -509,7 +512,7 @@ export class Drawing extends World {
       if (f.grow > 0.999) f.grow = 1
       f.node.scale.y = f.grow
       const p = f.node.position
-      if (f.slot) { this.ink.move(f.slot, { x: p.x, y: p.y, z: p.z, sy: f.grow }); this.ink.state(f.slot, { drawn: this.drawn(f, dt), boil: f.typing ? 1 : 0 }) }
+      if (f.slot) { this.ink.move(f.slot, { x: p.x, y: p.y, z: p.z, sy: f.grow * (1 - (f.wreck?.sink ?? 0)) }); this.ink.state(f.slot, { drawn: this.drawn(f, dt), boil: f.typing ? 1 : 0 }) }
       // the paper has to be open before anybody writes on it
       const waiting = f.shown !== null && f.roll < 1
       if (f.typing && !waiting && f.typing.step(dt)) { f.typing = null; f.dirty = f.faceDirty = true; if (f.fresh) this.mould(f); this.typed?.(f) } else if (f.typing) { this.scrollTo(f, f.typing.line ?? 0); if (!waiting) this.typingNow?.(f) }

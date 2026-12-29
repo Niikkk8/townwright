@@ -1,6 +1,6 @@
 // Bundles web/ into dist/: one script and one page with its fonts inside.
 import { build } from 'esbuild'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { NAME } from '../brand.ts'
 import { kit } from './bake.ts'
@@ -18,12 +18,6 @@ writeFileSync(at(DIST + 'index.html'), readFileSync(at(SRC + 'index.html'), 'utf
 // the licences of what ends up inside the page
 const LIC = [['three.js', 'three/LICENSE'], ['routed-gothic', '../assets/fonts/RoutedGothic-LICENSE.md'], ...[...new Set(FONTS.map((f) => f[2]))].map((p) => [p, `@fontsource/${p}/LICENSE`])]
 writeFileSync(at(DIST + 'licenses.txt'), LIC.map(([n, p]) => `==== ${n}\n\n${readFileSync(at('node_modules/' + p), 'utf8').trim()}\n`).join('\n') + `\n==== 3D models\n\n${readFileSync(at('assets/CREDITS.md'), 'utf8').trim()}\n`)
-// the tapestry: its own script, put inside its page when the page is asked for
-if (DIST === 'dist-model/') {
-  const t = await build({ entryPoints: [fileURLToPath(at('tapestry/main.ts'))], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, legalComments: 'none' })
-  writeFileSync(at(DIST + 'tapestry.js'), `/*! three.js, MIT, (c) three.js authors */\n${t.outputFiles[0].text}`)
-  writeFileSync(at(DIST + 'tapestry.html'), readFileSync(at('tapestry/index.html'), 'utf8').replace('%FONTS%', () => css))
-}
 // lettering of the drawing (?look=blueprint): traced from a draughtsman's template. Its plain dress comes first, so that the page can override it.
 const DRAWN = `\n@font-face{font-family:"Routed Gothic";font-weight:400;src:url(data:font/ttf;base64,${readFileSync(at('assets/fonts/RoutedGothic-Regular.ttf')).toString('base64')}) format("truetype")}
 .draft .sign,.draft #vignette{display:none}.draft,.draft body{background:#12171c}
@@ -33,6 +27,13 @@ if (DIST === 'dist-model/') {
   const s = await build({ entryPoints: [fileURLToPath(at('stage/main.ts'))], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, legalComments: 'none', loader: { '.glb': 'base64' } })
   writeFileSync(at(DIST + 'stage.js'), `/*! three.js, MIT, (c) three.js authors */\n(async()=>{${s.outputFiles[0].text}})()`)
   writeFileSync(at(DIST + 'stage.html'), readFileSync(at('stage/index.html'), 'utf8').replaceAll('%NAME%', NAME).replace('%FONTS%', () => css + DRAWN))
+}
+// the city: the main page. Its photographs are separate files, so that a visit loads them once.
+if (DIST === 'dist-model/') {
+  const c = await build({ entryPoints: [fileURLToPath(at('city/main.ts'))], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, legalComments: 'none' })
+  writeFileSync(at(DIST + 'city.js'), `/*! three.js, MIT, (c) three.js authors */\n(async()=>{${c.outputFiles[0].text}})()`)
+  writeFileSync(at(DIST + 'city.html'), readFileSync(at('city/index.html'), 'utf8').replaceAll('%NAME%', NAME).replace('%FONTS%', () => css))
+  cpSync(at('assets/city/'), at(DIST + 'city/'), { recursive: true })
 }
 // the program: one file for Node, and the hook beside it. Both are as far from the package's root as their source is, so that
 // '../dist-model/' and '../assets/' mean the same place in the source and in the package.

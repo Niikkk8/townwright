@@ -19,7 +19,9 @@ export function sounds() {
     s.connect(f).connect(g).connect(ctx.destination); s.start(t, Math.random() * 0.9); s.stop(t + length + 0.02)
   }
   const often = (ms) => { const now = performance.now(); if (now - last < ms) return true; last = now; return false }
+  const bell = () => { tone(1318, 1316, 0.9, 0.09); tone(1976, 1974, 0.7, 0.04); tone(1047, 1046, 1.1, 0.08, 'sine', 0.22) } // somebody needs you
   const plain = {
+    bell,
     key() { if (!often(65)) tone(1500 + Math.random() * 500, 700, 0.03, 0.025, 'triangle') },
     split() { tone(180, 900, 0.45, 0.09, 'sawtooth'); tone(360, 1500, 0.4, 0.05) },
     create() { [392, 523, 659, 784].forEach((f, i) => tone(f, f * 1.01, 0.5, 0.06, 'sine', i * 0.11)) },
@@ -28,6 +30,7 @@ export function sounds() {
   }
   // the drawing office: graphite on paper, brass on wood
   const office = {
+    bell,
     key() { if (!often(70)) this.scratch() },
     scratch(loud = 1) { rub(3200 + Math.random() * 1600, 2400 + Math.random() * 1600, 0.05 + Math.random() * 0.05, 0.05 * loud, 1.4) },
     split() { this.click(0.4) },
@@ -40,6 +43,7 @@ export function sounds() {
     rustle() { for (let i = 0; i < 5; i++) rub(1800 + Math.random() * 2600, 5200, 0.07 + Math.random() * 0.09, 0.07, 0.7, i * 0.075 + Math.random() * 0.03, 0.3) },
     thud() { tone(150, 46, 0.2, 0.32); rub(420, 120, 0.09, 0.22, 0.6, 0, 0.03) },
     rub() { rub(900, 1500, 0.2, 0.09, 0.9, 0, 0.5) },
+    creak() { for (let i = 0; i < 5; i++) tone(120 + Math.random() * 90, 70 + Math.random() * 50, 0.16, 0.05, 'sawtooth', i * 0.2 + Math.random() * 0.06); rub(300, 160, 1.1, 0.08, 2) },
     strike() { rub(3000, 4600, 0.16, 0.08, 1.3) },
   }
   return { toggle() { ctx ??= new AudioContext(); ctx.resume(); on = !on; return on }, ...(LOOK.draft ? office : plain) }

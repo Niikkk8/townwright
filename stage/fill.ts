@@ -26,7 +26,7 @@ void main(){
   } else w = place(p);
   v = viewMatrix * vec4(w, 1.);
   if (info.z > 0. && -v.z > info.z) return;
-  c = mix(wash.rgb, s2.rgb, s2.a * wash.a);
+  c = mix(wash.rgb, s2.rgb, s2.a * wash.a); if (info.x < 1.5 || info.x > 2.5) c = mix(c, vec3(.55, .17, .13), s3.w * .75);
   gl_Position = projectionMatrix * v;
 }`, fragmentShader: `
 uniform vec3 deep, pen, blue; uniform vec4 lamp; uniform float t;

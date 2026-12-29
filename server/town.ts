@@ -2,6 +2,7 @@
 import { closeSync, openSync, realpathSync, statSync, watch } from 'node:fs'
 import { execFile, execFileSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import { lstat, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { GIT, cleanEvent, isDenied, listFiles, nfc, readSafe, safeRel } from './deny.ts'
 import { diffLines } from './diff.ts'
@@ -47,6 +48,7 @@ export class Town extends EventEmitter {
     this.files = new Map() // path -> lines (already masked)
     this.agents = new Map() // key -> { id, kind, state, path }
     this.claims = new Map() // path -> { id, at }
+    this.asked = new Map() // agent id -> the question it is waiting on
     this.shells = new Map() // agent id -> { open, closed: call ids, at }
     this.ignored = new Map()
     this.dirty = new Set()
@@ -56,12 +58,19 @@ export class Town extends EventEmitter {
     this.hide = hide && nfc(path.relative(real(this.root), real(path.resolve(hide))).split(path.sep).join('/'))
   }
   skip(rel) { return isDenied(rel) || SKIP.test(rel) || rel === this.hide }
-  scan() {
+  // The first read of a big repo is slow when it is one file at a time: 35 s for 2,500 files, measured on a laptop. So read many at once.
+  async load() {
+    const list = listFiles(this.root).filter((f) => !this.skip(f)), ready = new Map()
+    let i = 0
+    await Promise.all(Array.from({ length: 32 }, async () => { while (i < list.length) { const f = list[i++], full = path.join(this.root, f); try { if ((await lstat(full)).isFile() && (await stat(full)).size <= 1_000_000) ready.set(f, await readFile(full)) } catch {} } }))
+    return this.scan(ready)
+  }
+  scan(ready = null) {
     this.scanned = Date.now()
     this.files.clear()
     let hidden = 0
     for (const f of listFiles(this.root)) {
-      const r = this.skip(f) ? null : readSafe(this.root, f, { listed: true })
+      const r = this.skip(f) ? null : readSafe(this.root, f, { listed: true, bytes: ready?.get(f) ?? null })
       if (r) this.files.set(r.path, r.lines)
       else hidden++
       this.ignored.set(f, false)
@@ -223,7 +232,13 @@ export class Town extends EventEmitter {
     if (e.event === 'Stop') { this.shells.delete(id); this.set(id, e, 'done', null); const a = this.agents.get(id); if (a) Object.defineProperty(a, 'doneAt', { value: Date.now(), configurable: true }); return true }
     if (e.event === 'SessionStart' || e.event === 'SubagentStart') { this.set(id, e, 'think', null); return true }
     if (e.event === 'UserPromptSubmit') { this.set(id, e, 'think', null); return true }
-    const pre = e.event === 'PreToolUse'
+    if (e.event === 'PermissionRequest' || e.event === 'Notification') { // Claude has stopped until you answer it in the terminal
+      if (over || (e.event === 'Notification' && this.agents.get(id)?.state === 'wait')) return true
+      this.asked.set(id, { tool: e.tool, at: Date.now() }); this.set(id, e, 'wait', e.path); return true
+    }
+    const pre = e.event === 'PreToolUse', ask = this.asked.get(id)
+    if (ask && pre && e.tool === ask.tool && Date.now() - ask.at < LATE_MS) { if (EDIT.has(e.tool) && e.path) this.claims.set(e.path, { id, at: Date.now() }); return true } // the call it is asking about, overtaken by its own question
+    if (ask) { this.asked.delete(id); if (!pre && this.agents.get(id)?.state === 'wait') this.set(id, e, 'think', null) } // answered
     if (over) { if (!pre && EDIT.has(e.tool) && e.path) { this.ignored.set(e.path, false); this.publish(e.path, id) } return true }
     // Hooks are separate processes, so a Post can overtake its Pre, and a refused command never gets a Post at all.
     const s = this.shells.get(id) ?? { open: new Set(), closed: new Set(), at: 0 }

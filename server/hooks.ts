@@ -12,7 +12,7 @@ const SEND = path.join(HOME, 'send.mjs').replaceAll('\\', '/')
 export function placeSender() { mkdirSync(HOME, { recursive: true, mode: 0o700 }); writeFileSync(SEND, readFileSync(fileURLToPath(new URL('../dist/send.mjs', import.meta.url)))) }
 export function hookFile(port) { placeSender(); const f = path.join(HOME, `claude-hooks-${port}.json`); writeFileSync(f, JSON.stringify(hookSettings(port), null, 2)); return f }
 const PLAIN = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'SubagentStop']
-const TOOLS = { PreToolUse: 'Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|Bash|PowerShell', PostToolUse: 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell', PostToolUseFailure: 'Bash|PowerShell' }
+const TOOLS = { PreToolUse: 'Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|Bash|PowerShell', PostToolUse: 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell', PostToolUseFailure: 'Bash|PowerShell', PermissionRequest: '*', Notification: 'permission_prompt|elicitation_dialog|agent_needs_input' }
 export function hookSettings(port) {
   // async: Claude never waits for us. The script is silent and exits 0 when the town is closed.
   const hook = { type: 'command', command: `node "${SEND}" ${port} ${SLUG}`, async: true, timeout: 5 }

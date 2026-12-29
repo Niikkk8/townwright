@@ -8,8 +8,8 @@ import { NAME, SLUG, PORT, LINE } from '../brand.ts'
 const HELP = `${NAME}. ${LINE}
 
   ${SLUG} [repo]                  open the town for a repo (default: this folder)
+  ${SLUG} demo                    just look: a real session on a small repo, played back
   ${SLUG} [repo] --record s.jsonl also save the session
-  ${SLUG} tapestry [repo] [out.html]  its history, embroidered: one page that sews itself
   ${SLUG} export s.jsonl out.html one page that replays it, no install needed
   ${SLUG} hooks [repo]            show agents: writes to that repo's .claude/settings.local.json
   ${SLUG} hooks [repo] --remove   take them out again
@@ -44,19 +44,22 @@ Add a .gitignore for anything private, then run ${SLUG} again.`)
   }
 }
 
-if (p[0] === 'export') {
+if (p[0] === 'demo') {
+  const { exportPage } = await import('../server/export.ts'), { HOME } = await import('../server/hooks.ts'), { mkdirSync } = await import('node:fs'), { fileURLToPath, pathToFileURL } = await import('node:url')
+  const out = path.join(HOME, 'demo.html'); let r
+  try { mkdirSync(HOME, { recursive: true, mode: 0o700 }); r = exportPage(fileURLToPath(new URL('../assets/demo.jsonl.gz', import.meta.url)), out) } catch (e) { die(e.message) }
+  console.log(`A recorded session: ${r.files} files, no server, nothing sent anywhere.\n\n  ${out}\n\nFor your own repo, run ${SLUG} inside it.`)
+  if (!v['no-open']) { const { openPage } = await import('../server/open.ts'); openPage(pathToFileURL(out).href, () => console.log(`Open it in a browser: ${out}`)) }
+} else if (p[0] === 'print') {
+  const { paperCity } = await import('../server/paper.ts'), { Town } = await import('../server/town.ts'), { writeFileSync } = await import('node:fs')
+  const root = repo(p[1]), town = await new Town(root).load(), out = path.resolve(p[2] ?? `${town.name}-paper-city.pdf`)
+  let r; try { r = paperCity(town.name, town.files, { sheet: v.letter ? 'letter' : 'a4' }); writeFileSync(out, r.bytes) } catch (e) { die(e.message) }
+  console.log(`${out}  ${r.list.length} buildings on ${r.pages} sheets.\nPrint at 100%, on thick paper. The walls carry your real source: check it before you share a photo.`)
+} else if (p[0] === 'export') {
   if (!p[1] || !p[2]) die(HELP)
   const { exportPage } = await import('../server/export.ts')
   let r; try { r = exportPage(p[1], p[2]) } catch (e) { die(e.message) }
   console.log(`${r.file}  ${(r.bytes / 1e6).toFixed(1)} MB, ${r.events} events, ${r.files} files of source inside.\nAnyone with this page can read that source. Check it before you share it.`)
-} else if (p[0] === 'tapestry') {
-  const { tapestryPage } = await import('../server/tapestry.ts')
-  const root = repo(p[1]), out = path.resolve(p[2] ?? `${path.basename(root)}-tapestry.html`)
-  let r; try { r = tapestryPage(root) } catch (e) { die(e.message) }
-  const { writeFileSync } = await import('node:fs')
-  try { writeFileSync(out, r.html) } catch (e) { die(`Cannot write ${out}: ${e.message}`) }
-  console.log(`${out}  ${r.commits} commits.\nIt shows commit subjects, file names and first names. Read them before you send it.`)
-  if (!v['no-open']) { const { openPage } = await import('../server/open.ts'); const { pathToFileURL } = await import('node:url'); openPage(pathToFileURL(out).href, () => console.log(`Open it in a browser: ${out}`)) }
 } else if (p[0] === 'hooks') {
   const { installHooks } = await import('../server/hooks.ts')
   try { console.log(`${v.remove ? 'Removed from' : 'Written to'} ${installHooks(repo(p[1]), port, v.remove)}`) } catch (e) { die(e.message) }

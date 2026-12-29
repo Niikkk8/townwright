@@ -29,17 +29,13 @@ palette pictures they point to, are copied here, unchanged.
 `scripts/bake.ts` turns these into the data built into the page. Colours of walls, trim, awnings, roofs and
 foliage are painted by the town; the shapes are not changed.
 
-## The tapestry
-
-Uses no downloaded art or sound. The linen, the stitches, the figures, the lettering, the stone wall and the candles are
-drawn by the code in `tapestry/`, and the music and needle sounds are synthesised in `tapestry/sound.ts`. The idea of the
-layout (a long band with borders, short captions and trees between scenes) follows the Bayeux Tapestry, an eleventh century
-work; nothing is traced or copied from it. The only bundled asset is the Familjen Grotesk font (SIL Open Font License), for
-the words under each scene.
-
 ## The drawing
 
 `fonts/RoutedGothic-Regular.ttf` is Routed Gothic by Darren Embry (https://webonastick.com/fonts/routed-gothic/), SIL Open Font
 License 1.1, unchanged; the licence is beside it. It is traced from a Leroy lettering template. Downloaded on 27 December 2026
 from the author's repository, https://github.com/dse/routed-gothic (commit 365e340), because the archive on the page was missing.
 Everything else in the drawing is made by the code in `stage/`.
+
+## Photographs in the city
+
+Brick, stone, plaster, concrete, paving, roof tiles, slates, asphalt, wood, the day sky, and the artist's workshop behind the handmade city are by [Poly Haven](https://polyhaven.com), CC0: red_brick_03, red_bricks_04, white_sandstone_blocks_02, painted_plaster_wall, concrete_wall_008, concrete_pavement, clay_roof_tiles_02, roof_slates_03, bitumen, clean_asphalt, wood_table_001, kloofendal_48d_partly_cloudy_puresky, artist_workshop.

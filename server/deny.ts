@@ -88,13 +88,13 @@ export function maskLines(lines, file = '') {
 
 // The only way text gets on a wall. Null means: do not show the file at all.
 // listed: true only for paths that just came from listFiles(); it skips one git process per file (about 60 ms on Windows).
-export function readSafe(root, input, { maxLines = 5000, maxBytes = 1_000_000, listed = false } = {}) {
+export function readSafe(root, input, { maxLines = 5000, maxBytes = 1_000_000, listed = false, bytes = null } = {}) {
   const rel = safeRel(root, input);
   if (!rel || ((!listed || rel !== input) && isIgnored(root, rel))) return null; // a link resolves to a path git never listed: ask again
   try {
     const f = path.join(root, rel), st = statSync(f);
     if (!st.isFile() || st.size > maxBytes) return null;
-    const b = readFileSync(f);
+    const b = bytes ?? readFileSync(f);
     if (b.includes(0)) return null;
     const lines = b.toString('utf8').split(/\r?\n/);
     if (lines.at(-1) === '') lines.pop();
@@ -102,7 +102,7 @@ export function readSafe(root, input, { maxLines = 5000, maxBytes = 1_000_000, l
   } catch { return null; }
 }
 
-const EVENTS = new Set(['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'Stop']);
+const EVENTS = new Set(['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'Stop', 'PermissionRequest', 'Notification']);
 const word = (v) => (typeof v === 'string' && /^[\w:.-]{1,100}$/.test(v) ? v : null);
 // Builds a new object from named fields. Never spread or forward the payload.
 export function cleanEvent(root, p) {

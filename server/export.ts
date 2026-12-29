@@ -1,7 +1,7 @@
 // One html file: the built page plus a gzipped recording. No server, no network.
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { gzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { isDenied, maskLines } from './deny.ts'
 const DIST = fileURLToPath(new URL('../dist-model/', import.meta.url))
@@ -18,14 +18,15 @@ export function clean(m) {
 }
 const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; base-uri 'none'; form-action 'none'">` // the page cannot call out, whatever is in it
 export function exportPage(tape, out) {
-  let first, rest; try { [first, ...rest] = readFileSync(tape, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch (e) { throw new Error(e.code === 'ENOENT' ? `No file at ${tape}` : `${tape} is not a recording`) }
+  let first, rest; try { const b = readFileSync(tape); [first, ...rest] = (tape.endsWith('.gz') ? gunzipSync(b) : b).toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch (e) { throw new Error(e.code === 'ENOENT' ? `No file at ${tape}` : `${tape} is not a recording`) }
   if (first?.type !== 'town' || !Array.isArray(first.files)) throw new Error(`${tape} is not a recording`)
   const town = { type: 'town', v: 1, name: S(first.name) ?? 'repo', files: first.files.filter((f) => show(f.path)).map((f) => ({ path: f.path, lines: text(f.lines, f.path), ...(N(f.born) > 0 ? { born: N(f.born) } : {}) })), agents: (first.agents ?? []).map(agent) }, events = rest.map(clean).filter(Boolean)
   const data = gzipSync(JSON.stringify({ town, events }), { level: 9 }).toString('base64')
-  const js = readFileSync(DIST + 'app.js', 'utf8').replaceAll('</script', '<\\/script')
-  const html = readFileSync(DIST + 'index.html', 'utf8')
+  const js = readFileSync(DIST + 'city.js', 'utf8').replaceAll('</script', '<\\/script')
+  const photos = Object.fromEntries(readdirSync(DIST + 'city').filter((f) => /\.(jpg|bin)$/.test(f)).map((f) => [f, `data:${f.endsWith('.jpg') ? 'image/jpeg' : 'application/octet-stream'};base64,${readFileSync(DIST + 'city/' + f).toString('base64')}`]))
+  const html = readFileSync(DIST + 'city.html', 'utf8')
     .replace(/<meta charset[^>]*>/i, (m) => m + CSP)
-    .replace('<script src="/app.js"></script>', () => `<script type="application/gzip" id="tape">${data}</script>\n<script>${js}</script>`)
+    .replace('<script src="/city.js"></script>', () => `<script type="application/gzip" id="tape">${data}</script>\n<script>window.MATS=${JSON.stringify(photos)}</script>\n<script>${js}</script>`)
   writeFileSync(out, html)
   return { file: path.resolve(out), bytes: Buffer.byteLength(html), events: events.length, files: town.files.length }
 }
