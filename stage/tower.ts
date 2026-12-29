@@ -87,7 +87,10 @@ export function shell(tower, accent) {
 
 // ---- the same building as a drawing: lines, washes and lettering, in the order a draughtsman puts them down.
 // Order runs from 0 to 1: footprint to .15, uprights to .45, floors to .8, details to .95, names last.
-const FAINT = '#3f6fa6'
+const FAINT = '#56718a'
+// each folder's roofs are touched in with its own coloured pencil, faintly
+const PENCILS = ['#b5634f', '#4f8a78', '#b08a3c', '#6d6aa8', '#8a9a4c', '#4d86a8', '#a5607e', '#8c7259'], pencils = new Map()
+const pencil = (folder) => pencils.get(folder) ?? pencils.set(folder, PENCILS[pencils.size % PENCILS.length]).get(folder)
 export function draft(f, { near = false } = {}) {
   const { floors, top } = f.tower, segs = [], boxes = [], names = [], new_ = !f.born && (f.fresh || f.soon || f.dated), line = new_ ? STYLE.phantom : STYLE.solid
   const base = floors.at(-1), first = floors[0], from = (q) => (f.fresh ? 0.35 + 0.55 * (q.from / Math.max(1, f.lines.length)) : 0.36 + 0.36 * (q.y / top))
@@ -96,7 +99,7 @@ export function draft(f, { near = false } = {}) {
   segs.push(...wires(base.w, 0, base.d, 0, 0.014, -base.d / 2, { ...outline, px: 2, from: 0, to: 0.14 }))
   if (f.soon || f.fresh) for (const [x, z] of [[-1, 0], [1, 0], [-1, -1], [1, -1]]) { const px = x * (base.w / 2 + 0.22), pz = z * base.d - (z ? -0.0 : 0) + (z ? -0.22 : 0.22); segs.push(seg([px, 0, pz], [px, 0.5, pz], { px: 1.6, from: 0.05, to: 0.15 }), seg([px - 0.12, 0.014, pz], [px + 0.12, 0.014, pz], { px: 1.2, from: 0.05, to: 0.1 })) } // survey pegs
   if (f.soon) return { segs, boxes, names }
-  boxes.push({ x: 0, y: 0.006, z: -base.d / 2, w: Math.min(base.w, 3.6), h: top, d: base.d, tone: '#08224a', hatch: HATCH.shadow, order: 0.16 })
+  boxes.push({ x: 0, y: 0.006, z: -base.d / 2, w: Math.min(base.w, 3.6), h: top, d: base.d, tone: '#152636', hatch: HATCH.shadow, order: 0.16 })
   const slim = Math.min(...floors.map((q) => q.w)) - 0.24, thinD = Math.min(...floors.map((q) => q.d)) - 0.24
   boxes.push({ x: 0, y: 0, z: -thinD / 2 - 0.1, w: slim, h: top - 0.05, d: thinD, tone: LOOK.blueDeep, order: 0.4 })
   floors.forEach((q, i) => {
@@ -129,6 +132,7 @@ export function draft(f, { near = false } = {}) {
   const q = first
   if (!q.open) {
     const y = q.y + q.h, at = { from: 0.8, to: 0.92 }, w = q.w, d = q.d
+    boxes.push({ x: 0, y, z: -d / 2, w: w - 0.3, h: 0.012, d: d - 0.3, tone: pencil(f.folder), hatch: HATCH.flat, order: 0.8 })
     segs.push(...wires(w - 0.3, 0, d - 0.3, 0, y + 0.012, -d / 2, { px: 1, colour: LOOK.line2, far: 80, ...at }))
     let n = Math.floor(w * 997 + q.h * 131 + f.lines.length * 17) % 97
     const rnd = () => (n = (n * 53 + 11) % 97) / 97, kind = rnd(), x = (rnd() - 0.5) * (w - 1.8), z = -d * 0.68, o = { px: 1.2, far: 40, ...at }

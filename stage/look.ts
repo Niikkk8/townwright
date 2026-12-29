@@ -22,14 +22,14 @@ const looks = {
   },
   // the drawing the city was built from. draft: 1 switches on the whole drawing engine (ink.ts, fill.ts, letters.ts, paper.ts)
   blueprint: { ...night, draft: 1, face: 'Routed Gothic',
-    accents: Array(8).fill('#f4f8ff'), // folders are told apart by hatching, not colour
-    blue: '#0b2b56', blueDeep: '#071d3d', wall: '#0e3566', roof: '#134178', line: '#f4f8ff', line2: '#a9c9ea', line3: '#6f9ccc',
-    cotton: '#f1e9d6', navy: '#12305a', red: '#ff6a4a', redInk: '#c22d16', gold: '#ffc93c', mint: '#7fe0a8', desk: '#1b2228',
+    accents: Array(8).fill('#cfd6d8'), // folders are told apart by hatching, not colour
+    blue: '#243e57', blueDeep: '#172b3f', wall: '#2a465f', roof: '#33516c', line: '#cfd6d8', line2: '#93a6b6', line3: '#687f94',
+    cotton: '#d8d1bf', navy: '#243648', red: '#cf7a64', redInk: '#c22d16', gold: '#cda85a', mint: '#8db8a0', desk: '#1b2228',
     // what each kind of floor is washed with
-    wash: { function: '#113d74', class: '#17498a', test: '#10406a', heading: '#113d74', value: '#0c2d5a', imports: '#09244a' },
-    paper: '#0e3566', title: '#f4f8ff', dim: '#a9c9ea', number: '#6f9ccc', ink: ['#eaf5ff', '#86aedb', '#b9ecca', '#ffffff', '#ffd9a8', '#a8dcff', '#b4f3ea'],
+    wash: { function: '#243a56', class: '#2d4667', test: '#213a4f', heading: '#243a56', value: '#1b2c43', imports: '#162337' },
+    paper: '#2a465f', title: '#cfd6d8', dim: '#93a6b6', number: '#687f94', ink: ['#d5dcdd', '#8ba0b2', '#b4cdb9', '#e0e4e4', '#d8c09c', '#a9c2d2', '#aacdc6'],
     // the opened floor: cream paper, dark ink
-    sheet: { paper: '#f1e9d6', title: '#12305a', dim: '#5b6472', number: '#8b8570', fresh: '255, 201, 60', freshNumber: '#12305a', ink: ['#12305a', '#6f6a5c', '#1f6b3a', '#7a2a86', '#a8400f', '#1550a8', '#0a6a66'] },
+    sheet: { paper: '#d8d1bf', title: '#243648', dim: '#5b6472', number: '#8b8570', fresh: '255, 201, 60', freshNumber: '#243648', ink: ['#243648', '#6f6a5c', '#1f6b3a', '#7a2a86', '#a8400f', '#1550a8', '#0a6a66'] },
     fog: '#1b2228', aurora: 0, stars: 0, mirror: 0, windows: 0, env: 0.8, hemi: ['#ffffff', '#ffffff', 0.6], key: ['#ffffff', 1.6, [-6, 10, 6]],
   },
   // a comic: flat colour, black line, halftone underfoot

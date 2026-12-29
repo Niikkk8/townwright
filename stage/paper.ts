@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 import { LOOK } from './look.ts'
 import { STYLE, dim, rgb, run, seg } from './ink.ts'
+import { Desk } from './desk.ts'
 
 const R = 7, TALLER = 1.2, MARGIN = 3.4 // radius of the curl; how much the elevation is stretched upwards; the bare edge
 export const FRONT = 17 // paper in front of the city, for the title
@@ -30,6 +31,12 @@ precision highp float;
 uniform sampler2D grain; uniform vec4 sheet; uniform vec3 cotton, desk; uniform float t, lift;
 varying vec2 p; varying vec3 w; varying float up;
 // strips of tape across the corners, half on the paper and half on the desk
+// the desk lamp: warm over the city, falling away to a cool dusk at the edges
+vec3 lampLight(vec2 q){
+  vec2 m = vec2(mix(sheet.x, sheet.y, .46), mix(sheet.z, sheet.w, .66)), r = vec2(sheet.y - sheet.x, sheet.w - sheet.z) * vec2(.56, .48);
+  float d = length((q - m) / r);
+  return mix(vec3(1.14, 1.1, 1.02), vec3(.76, .8, .88), smoothstep(.2, 1.3, d));
+}
 float tape(vec2 q){
   float a = 0.;
   for (int i = 0; i < 2; i++) { vec2 o = q - vec2(i == 0 ? sheet.x + .7 : sheet.y - .7, sheet.w - .7); o.x *= i == 0 ? 1. : -1.; o = vec2(o.x + o.y, o.y - o.x) * .7071; a = max(a, step(abs(o.x), 2.5 + .12 * sin(o.y * 31.)) * step(abs(o.y), .75)); }
@@ -66,11 +73,11 @@ void main(){
   float band = floor((q.y - sheet.z) / (sheet.w - sheet.z) * 7.), reach = (brushed * 2.1 - band * .13 - (brush.y - .5) * .25), across = (q.x - sheet.x) / (sheet.y - sheet.x);
   coat *= smoothstep(0., .03, reach - (mod(band, 2.) < .5 ? across : 1. - across));
   vec3 c = mix(blue, deep, clamp(.1 + (cloudy.x - .42) * 1.5 + (brush.y - .5) * .55, 0., .85));
-  c = mix(c, vec3(.09, .25, .46), clamp((.5 - cloudy.x) * 1.1 + (brush.y - .56) * .5, 0., .5));
+  c = mix(c, vec3(.17, .28, .39), clamp((.5 - cloudy.x) * 1.1 + (brush.y - .56) * .5, 0., .5));
   c = mix(c, deep, .75 * smoothstep(2.2, .1, ragged)); // it dries darkest at the edge
   // squared paper
   float g = ln(q.x, vec2(1., 0.), 1.) + ln(q.y, vec2(0., 1.), 1.), G = max(ln(q.x / 6., vec2(1. / 6., 0.), 1.2), ln(q.y / 6., vec2(0., 1. / 6.), 1.2));
-  float quiet = .07 * min(1., g) + .17 * G;
+  float quiet = .03 * min(1., g) + .1 * G;
   // folders: one look-up says which plate might be here
   vec2 u = (q - vec2(sheet.x, sheet.z)) / vec2(sheet.y - sheet.x, sheet.w - sheet.z);
   if (up < .5) {
@@ -78,23 +85,23 @@ void main(){
     if (id > .5) {
       vec4 r = texelFetch(plates, ivec2(int(id) - 1, 0), 0), k = texelFetch(plates, ivec2(int(id) - 1, 1), 0);
       vec2 a = q - r.xy, b = r.xy + r.zw - q;
-      if (min(min(a.x, a.y), min(b.x, b.y)) > 0.) { c = mix(c, vec3(.075, .235, .44), .62); quiet = .06 * G; c = mix(c, line3, pattern(k.x, a) * k.y * smoothstep(.0, .3, brushed - .5)); }
+      if (min(min(a.x, a.y), min(b.x, b.y)) > 0.) { c = mix(c, vec3(.155, .262, .37), .62); quiet = .06 * G; c = mix(c, line3, pattern(k.x, a) * k.y * smoothstep(.0, .3, brushed - .5)); }
     }
   }
   c = mix(c, line3, quiet);
   // creases, from when the sheet was folded
-  for (int i = 1; i < 4; i++) { float x = q.x - mix(sheet.x, sheet.y, float(i) / 4.) + .06 * sin(q.y * .5); c += (smoothstep(.16, 0., abs(x - .07)) - .8 * smoothstep(.2, 0., abs(x + .1))) * .022; paper *= 1. - .05 * smoothstep(.2, 0., abs(x)); }
+  for (int i = 1; i < 4; i++) { float x = q.x - mix(sheet.x, sheet.y, float(i) / 4.) + .06 * sin(q.y * .5); c += (smoothstep(.16, 0., abs(x - .07)) - .8 * smoothstep(.2, 0., abs(x + .1))) * .006; paper *= 1. - .015 * smoothstep(.2, 0., abs(x)); }
   c = mix(paper, c, coat);
   // somebody put a cup down
   vec2 o = q - vec2(sheet.x + 9.5, sheet.w - 3.4); float ring = length(o), a = atan(o.y, o.x);
-  c *= 1. - (vec3(.2, .34, .5) * (smoothstep(.2, .05, abs(ring - 2.1 + .05 * sin(a * 3.))) * (.55 + .45 * sin(a * 1. + 1.)) + .12 * step(ring, 2.1))) * smoothstep(.2, 1., cloudy.x + .55);
+  c *= 1. - 0. * (vec3(.2, .34, .5) * (smoothstep(.2, .05, abs(ring - 2.1 + .05 * sin(a * 3.))) * (.55 + .45 * sin(a * 1. + 1.)) + .12 * step(ring, 2.1))) * smoothstep(.2, 1., cloudy.x + .55);
   // the curl turns away from the lamp and the wall catches a little of it
   c *= mix(1., mix(.72, .97, smoothstep(.0, 1., up)), smoothstep(0., .12, up) ); c *= 1. - .16 * smoothstep(.0, .5, up) * smoothstep(1., .5, up);
   c *= 1. - .28 * smoothstep(1.15, 2.6, up);
-  float tp = tape(q); c = mix(c, vec3(.86, .81, .62) * (.94 + .12 * fine.z), tp * .8 * step(up, .01));
+  float tp = tape(q); c = mix(c, vec3(.86, .81, .62) * (.94 + .12 * fine.z), tp * 0. * step(up, .01));
   if (leaf > 0.) { vec2 s = q * .021 + vec2(sin(t * .21) * .012, cos(t * .17) * .01); float lf = smoothstep(.5, .6, texture2D(grain, s).w) * smoothstep(.1, .9, u.x); c *= 1. - .2 * leaf * lf; }
-  float under = lamp.z * smoothstep(lamp.y * 1.7, 0., abs(w.x - lamp.x)); c += vec3(.24, .33, .42) * under * (.35 + .65 * coat);
-  gl_FragColor = vec4(c, 1.);
+  float under = lamp.z * smoothstep(lamp.y * 1.7, 0., abs(w.x - lamp.x)); c += vec3(.12, .15, .17) * under * (.35 + .65 * coat);
+  gl_FragColor = vec4(c * lampLight(q), 1.);
 }`
 const DESK = COMMON + `
 void main(){
@@ -103,9 +110,9 @@ void main(){
   vec2 mid = vec2(sheet.x + sheet.y, sheet.z + sheet.w) * .5, half_ = vec2(sheet.y - sheet.x, sheet.w - sheet.z) * .5, d = abs(p - mid - vec2(.8, .5)) - half_;
   float out_ = length(max(d, 0.)) + min(max(d.x, d.y), 0.);
   c *= 1. - .62 * smoothstep(3.6, -.4, out_); // the shadow of the paper
-  c = mix(c, vec3(.86, .81, .62) * .8, tape(p) * .8);
+  c = mix(c, vec3(.86, .81, .62) * .8, tape(p) * 0.);
   c = mix(c, desk * .5, smoothstep(20., 150., length(p - mid) - length(half_) * .6));
-  gl_FragColor = vec4(c, 1.);
+  gl_FragColor = vec4(c * lampLight(p), 1.);
 }`
 
 export class Paper {
@@ -122,6 +129,7 @@ export class Paper {
     this.desk = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: vertex, fragmentShader: DESK, depthWrite: false }))
     this.sheet.frustumCulled = this.desk.frustumCulled = false; this.sheet.renderOrder = -5; this.desk.renderOrder = -6
     scene.add(this.desk, this.sheet)
+    this.props = new Desk(scene)
   }
   // a point of the flat sheet, where it really is: along the desk, round the curl, up the wall
   map(x, z) {
@@ -136,6 +144,7 @@ export class Paper {
       z1 = b.max.z + FRONT, back = (this.back = b.min.z - 7), z0 = back - (R * Math.PI) / 2 - high
     this.size = { x0, x1, z0, z1, high, foot: R + 1.6, zw: back - R, top: R + 6 + tall }
     this.uniforms.sheet.value.set(x0, x1, z0, z1)
+    this.props.layout(this.size, back)
     // the sheet, as rows of points that follow the curl
     const nx = 40, zs = [...Array.from({ length: 13 }, (_, i) => z1 + ((back - z1) * i) / 12), ...Array.from({ length: 16 }, (_, i) => back - (R * Math.PI) / 2 * ((i + 1) / 16)), z0], pos = [], flat = [], index = []
     zs.forEach((z, j) => { for (let i = 0; i <= nx; i++) { const x = x0 + ((x1 - x0) * i) / nx, m = this.map(x, z), s = back - z; pos.push(...m); flat.push(x, z, s <= 0 ? 0 : s < (R * Math.PI) / 2 ? s / ((R * Math.PI) / 2) : 1 + (s - (R * Math.PI) / 2) / high) } if (j) for (let i = 0; i < nx; i++) { const a = (j - 1) * (nx + 1) + i, c = a + nx + 1; index.push(a, a + 1, c, c, a + 1, c + 1) } })
@@ -160,7 +169,7 @@ export class Paper {
     const segs = []
     list.slice(0, PLATES - PATTERNS - 1).forEach((d, i) => {
       d.pattern = i % (PATTERNS * 2)
-      place(i, d.x, d.z, d.w, d.d, d.pattern, 0.6)
+      place(i, d.x, d.z, d.w, d.d, d.pattern, 0.22)
       const y = 0.012, [a, b, c, e] = [d.x, d.x + d.w, d.z, d.z + d.d], o = { px: 2, from: 0, to: 0.3 }, k = 0.35, gate = d.gate
       segs.push(seg([a - k, y, c], [b + k, y, c], o), seg([b, y, c - k], [b, y, e + k], o), seg([a, y, c - k], [a, y, e + k], o), seg([a - k, y, e], [gate - 0.9, y, e], o), seg([gate + 0.9, y, e], [b + k, y, e], o))
       for (const s of [-0.9, 0.9]) segs.push(seg([gate + s, y, e - 0.35], [gate + s, y, e + 0.35], o)) // the gate, where its roads come out
@@ -223,9 +232,8 @@ export class Paper {
       files.sort((a, b) => b.z - a.z || a.l - b.l)
       const n = files.length
       files.forEach((q, i) => {
-        const behind = files.some((g) => g.z > q.z && g.l < q.r - 0.3 && g.r > q.l + 0.3 && g.h >= q.h - 0.01), from = 0.1 + 0.6 * (i / n), o = behind ? { px: 1, style: STYLE.hidden, colour: '#4a79ad', from, to: from + 0.2 } : { px: 1.2, colour: LOOK.line2, from, to: from + 0.2 }
+        const behind = files.some((g) => g.z > q.z && g.l < q.r - 0.3 && g.r > q.l + 0.3 && g.h >= q.h - 0.01), from = 0.1 + 0.6 * (i / n), o = behind ? { px: 1, style: STYLE.hidden, colour: '#56718a', from, to: from + 0.2 } : { px: 1.2, colour: LOOK.line2, from, to: from + 0.2 }
         segs.push(...run([P(q.l, 0), P(q.l, q.h), P(q.r, q.h), P(q.r, 0)], o))
-        if (!behind) for (const s of q.f.tower.floors.slice(0, -1)) segs.push(seg(P(q.f.pos.x - s.w / 2, s.y * TALLER), P(q.f.pos.x + s.w / 2, s.y * TALLER), { px: 1, colour: '#4a79ad', from: from + 0.1, to: from + 0.3 }))
       })
       // the skyline: the highest thing at every x
       const cuts = [...new Set(files.flatMap((q) => [q.l, q.r]))].sort((a, b) => a - b), sky = []
@@ -239,10 +247,10 @@ export class Paper {
       segs.push(seg(P(a, 0), P(b, 0), { px: 2.4, from: 0, to: 0.3 }))
       for (let x = a + 0.6; x < b; x += 1.5) segs.push(seg(P(x, 0), P(x - 0.55, -0.7), { px: 1, colour: LOOK.line3, from: 0.2, to: 0.4 }))
       // projection lines, from the plan up to the elevation
-      for (const q of [...makers].sort((p, r) => r.h - p.h).slice(0, 16)) for (const x of [q.l, q.r]) {
+      for (const q of [...makers].sort((p, r) => r.h - p.h).slice(0, 0)) for (const x of [q.l, q.r]) {
         const pts = [[x, 0.012, q.z - 3]]
         for (let i = 0; i <= 8; i++) { const m = this.map(x, this.back - ((R * Math.PI) / 2) * (i / 8)); pts.push([m[0], Math.max(0.012, m[1]), m[2] + (i ? 0.05 : 0)]) }
-        pts.push(P(x, 0)); segs.push(...run(pts, { px: 1, style: STYLE.hidden, colour: '#3f6da0', from: 0, to: 0.7 }))
+        pts.push(P(x, 0)); segs.push(...run(pts, { px: 1, style: STYLE.hidden, colour: '#4b657d', from: 0, to: 0.7 }))
       }
       const t = [...files].sort((p, q) => q.f.tower.floors.length - p.f.tower.floors.length || q.h - p.h)[0], text = `${t.f.name} · ${t.f.tower.floors.length} FLOOR${t.f.tower.floors.length === 1 ? '' : 'S'}`, right = t.f.pos.x > 0
       const kx = right ? t.l - 2.4 : t.r + 2.4

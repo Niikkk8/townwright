@@ -30,7 +30,7 @@ export class Camera {
     const back = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
     const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), up = back.clone().cross(right)
     const corners = [0, 1, 2, 3].flatMap((i) => [0, 2.5].map((y) => new THREE.Vector3(i & 1 ? b.max.x : b.min.x, y, i & 2 ? b.max.z : b.min.z)))
-    if (LOOK.draft) { corners.length = 0; const s = this.world().paper?.size; for (const x of [Math.min(b.min.x - 1, (s?.x0 ?? 0) + 8), Math.max(b.max.x + 1, (s?.x1 ?? 0) - 8)]) corners.push(new THREE.Vector3(x, 0, b.max.z + 14.5), new THREE.Vector3(x, this.world().paper?.size?.top ?? 24, b.min.z - 19)) } // the title in front, and the elevation on the wall behind
+    if (LOOK.draft) { corners.length = 0; const s = this.world().paper?.size; for (const x of [Math.min(b.min.x - 1, (s?.x0 ?? 0) + 16), Math.max(b.max.x + 1, (s?.x1 ?? 0) - 16)]) corners.push(new THREE.Vector3(x, 0, b.max.z + 14.5), new THREE.Vector3(x, (this.world().paper?.size?.top ?? 24) * 0.66, b.min.z - 19)) } // the title in front, and the elevation on the wall behind
     // the distance at which every corner is inside the frame, with room for the cards
     const fit = (at) => Math.max(...corners.map((c) => { const v = c.clone().sub(at), near = v.dot(back); return near + Math.max(Math.abs(v.dot(right)) / (half * this.eye.aspect * (LOOK.draft ? 0.95 : 0.9)), Math.abs(v.dot(up)) / (half * (LOOK.draft ? 0.92 : 0.78))) }))
     const at = new THREE.Vector3()
@@ -74,8 +74,8 @@ export class Camera {
     const world = this.world(), half = Math.tan((this.eye.fov * Math.PI) / 360), p = file.node.position
     if (file.shown !== null) {
       const s = world.size(file)
-      this.want.dist = Math.max(4.2, (WIDE + 2.6) / (2 * half * this.eye.aspect), (s.h + 1.1) / (2 * half))
-      this.want.at.set(p.x + 0.45, s.y, p.z + s.z); this.want.yaw = 0.14 + Math.sin(this.clock * 0.23) * 0.07; this.want.pitch = 0.11 + Math.sin(this.clock * 0.31) * 0.02
+      this.want.dist = Math.max(4.2, (WIDE + 1.1) / (2 * half * this.eye.aspect), (s.h + 0.7) / (2 * half))
+      this.want.at.set(p.x + 0.22, s.y, p.z + s.z); this.want.yaw = 0.05 + Math.sin(this.clock * 0.23) * 0.03; this.want.pitch = 0.06 + Math.sin(this.clock * 0.31) * 0.012
     } else {
       const top = world.top(file)
       this.want.dist = Math.max(10, (top + 2.5) / (2 * half)); this.want.at.set(p.x, top / 2 + 0.2, p.z); this.want.yaw = 0.42; this.want.pitch = 0.24

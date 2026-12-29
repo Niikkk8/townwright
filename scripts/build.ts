@@ -27,7 +27,7 @@ if (DIST === 'dist-model/') {
 // lettering of the drawing (?look=blueprint): traced from a draughtsman's template. Its plain dress comes first, so that the page can override it.
 const DRAWN = `\n@font-face{font-family:"Routed Gothic";font-weight:400;src:url(data:font/ttf;base64,${readFileSync(at('assets/fonts/RoutedGothic-Regular.ttf')).toString('base64')}) format("truetype")}
 .draft .sign,.draft #vignette{display:none}.draft,.draft body{background:#12171c}
-.draft .card,.draft #tip,.draft .tag,.draft #say{background:#f1e9d6;color:#12305a;border:1.5px solid #12305a;border-radius:0;box-shadow:0 0 0 3px #f1e9d6,0 5px 18px #0007;font-family:"Routed Gothic",system-ui}.draft h1,.draft b{font-weight:400!important}.draft #count,.draft #keys p,.draft #agents span,.draft .tag span{color:#4a5c78}.draft #where{color:#12305a}.draft #keys [aria-pressed=true]{background:#12305a;color:#f1e9d6;border-radius:0}.draft #mapbox{background:#0b2b56}`
+.draft .card,.draft #tip,.draft .tag,.draft #say{background:#d8d1bf;color:#243648;border:1.5px solid #243648;border-radius:0;box-shadow:0 0 0 3px #d8d1bf,0 5px 18px #0007;font-family:"Routed Gothic",system-ui}.draft h1,.draft b{font-weight:400!important}.draft #count,.draft #keys p,.draft #agents span,.draft .tag span{color:#4a5c78}.draft #where{color:#243648}.draft #keys [aria-pressed=true]{background:#243648;color:#d8d1bf;border-radius:0}.draft #mapbox{background:#243e57}`
 // the stage: the same feed, shown as code you can read while the agents write it
 if (DIST === 'dist-model/') {
   const s = await build({ entryPoints: [fileURLToPath(at('stage/main.ts'))], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, legalComments: 'none', loader: { '.glb': 'base64' } })

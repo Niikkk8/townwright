@@ -42,9 +42,9 @@ void main(){
   if (kind.x > 2.5) {}
   else if (kind.x > 1.5) k = mix(k, deep, .35 + .65 * hatch((w.x + w.z) * 2.4, 1.6));
   else {
-    if (n.y > .5) k = mix(k, vec3(.35, .55, .85), .26);
+    if (n.y > .5) k = mix(k, vec3(.74, .76, .75), .56);
     else if (n.x > .5) { k = mix(k, deep, .72); k = mix(k, pen, .42 * hatch((q.y - q.z) * 3.1, 1.)); }
-    else if (n.x < -.5) k = mix(k, vec3(.35, .55, .85), .2);
+    else if (n.x < -.5) k = mix(k, vec3(.66, .7, .73), .38);
     else if (n.z < -.5) k = mix(k, deep, .5);
     if (n.y < .5) k *= 1. - .22 * smoothstep(1.6, 0., w.y); // the wash pools at the foot of a wall
     k *= 1. + .05 * sin(w.x * 1.9 + sin(w.y * 2.3 + w.z)) * sin(w.y * 1.3 + w.x * .7);

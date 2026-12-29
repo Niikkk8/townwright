@@ -1,5 +1,6 @@
 // The moments: bursts, rings, beams, blocks that assemble a new file, and orbs that carry news between things.
 import * as THREE from 'three'
+import { LOOK } from './look.ts'
 
 export const dot = (() => {
   let t
@@ -144,4 +145,10 @@ export class Fx {
       g.attributes.position.needsUpdate = true
     }, end)
   }
+}
+
+// On the drawing nothing glows: what happens there is drawn or done with a tool (works.ts, dividers.ts). Only the timing is kept.
+if (LOOK.draft) {
+  for (const k of ['burst', 'ring', 'beam', 'assemble', 'arc', 'shards', 'collapse']) Fx.prototype[k] = () => {}
+  Fx.prototype.orb = function (from, to, color, life = 1.2, end) { this.add(new THREE.Object3D(), life, () => {}, end) }
 }

@@ -1,12 +1,14 @@
 // What is written over the picture: where you are, who is doing what, a map, and a label on each agent.
 import * as THREE from 'three'
+import { LOOK } from './look.ts'
+import { day } from './facts.ts'
 
 const $ = (id) => document.getElementById(id)
 const base = (p) => p.slice(p.lastIndexOf('/') + 1)
 const short = (s, n = 38) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
-function doing(a, brief) {
-  const f = a.bot.file, name = a.path ? (brief ? base(a.path) : a.path) : ''
+function doing(a, brief, fit = (p) => p) {
+  const f = a.bot.file, name = a.path ? (brief ? base(a.path) : fit(a.path)) : ''
   if (a.state === 'write' && f?.typing) return brief ? `+ line ${f.typing.line + 1}: ${short(f.lines[f.typing.line].trim() || '…', 34)}` : `writing ${name}`
   if (a.state === 'write') return `writing ${name}`
   if (a.state === 'read') return name ? `reading ${name}` : 'searching'
@@ -15,9 +17,100 @@ function doing(a, brief) {
   return 'thinking'
 }
 
+// ---- the drawing's title block: the same facts, ruled into one cotton panel in the corner where a drawing keeps them
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n }
+const LAST = 6 // revisions listed
+function titleBlock() {
+  const row = (id, name, ...kids) => el('section', { id }, el('h2', { textContent: name }), ...kids), cell = (id, name) => el('p', {}, el('span', { textContent: name }), el('b', { id }))
+  const map = $('map'), agents = $('agents'); agents.className = ''
+  map.width = 612; map.height = 220
+  const block = el('section', { id: 'block', className: 'card' }, el('header', {}, $('name'), el('div', { id: 'cells' }, cell('n-files', 'Files'), cell('n-lines', 'Lines'), cell('n-date', 'As of'), cell('n-scale', 'Scale'))),
+    row('by', 'Drawn by', agents, el('p', { className: 'none', textContent: 'No agent on the sheet' })), row('revs', 'Revisions', el('ol'), el('p', { className: 'none', textContent: 'None since this sheet was opened' })), row('plan', 'Key plan', map))
+  $('head').id = 'spot'; $('count').remove(); $('mapbox').remove()
+  document.body.append(block, el('aside', { id: 'parts', className: 'card', hidden: true }))
+  $('n-scale').textContent = 'N.T.S.'; $('n-scale').title = 'Not to scale: tall floors are cut short'
+  // a path that is too long loses its beginning: its end says which file it is
+  const pen = document.createElement('canvas').getContext('2d'), fits = new Map()
+  const fit = (text, px, size) => {
+    const k = `${size} ${px} ${text}`
+    if (fits.has(k)) return fits.get(k)
+    pen.font = `${size}px "${LOOK.face}"`
+    let t = text; while (t.length > 6 && pen.measureText(t).width > px) t = '…' + t.slice(2)
+    if (fits.size > 400) fits.clear()
+    fits.set(k, t); return t
+  }
+  const d = { files: '', lines: '', past: null, revs: [], n: 0, listed: null, room: 0, plan: null, drawn: '' }
+  const put = (id, text) => { const n = $(id); if (n.textContent !== text) n.textContent = text }
+  const cells = () => { const p = d.past; put('n-files', p ? String(p.files) : d.files); put('n-lines', p ? '' : d.lines); put('n-date', p ? p.when : day(Date.now() / 1000)); block.classList.toggle('past', !!p) }
+  const now = () => { const t = new Date(); return `${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}` }
+  const sum = (r) => (r.void ? 'void' : [r.plus && `+${r.plus}`, r.minus && `−${r.minus}`].filter(Boolean).join(' ') || '±0')
+  // the block is never taller than its corner: the key plan makes way first, then the oldest revisions
+  const tall = () => (innerHeight < 800 ? 270 : 300), left = () => tall() - 112 - 18 * Math.max(1, $('agents').childElementCount)
+  const list = () => {
+    const wide = $('revs').clientWidth, most = Math.max(1, Math.floor(left() / 17)); pen.font = `14px "${LOOK.face}"`; d.most = most
+    $('revs').lastChild.hidden = d.revs.length > 0
+    $('revs').querySelector('ol').replaceChildren(...d.revs.slice(0, most).map((r) => {
+      const n = el('li', { title: `${r.path}, ${r.who ? 'by ' + r.who : 'outside an agent'}` }, el('i', { textContent: r.n }), el('time', { textContent: r.time }), el('span', { textContent: fit(base(r.path), wide - 156 - pen.measureText(sum(r)).width, 14) }), el('em', { textContent: sum(r) }), el('u', { textContent: r.who ? fit(r.who, 58, 14) : 'no agent' }))
+      if (r.colour) n.style.setProperty('--c', r.colour); if (r.void) n.className = 'void'
+      return n
+    }))
+    room()
+  }
+  const revise = (r) => { d.revs = [{ ...r, n: ++d.n, time: now() }, ...d.revs].slice(0, LAST); list() }
+  const room = () => { if (Math.max(1, Math.floor(left() / 17)) !== d.most) return list(); block.classList.toggle('full', left() - 17 * Math.min(d.most, Math.max(1, d.revs.length)) < 92) }
+  addEventListener('resize', () => { fits.clear(); list() })
+  return {
+    room, cells,
+    // what an agent is doing, in the room its name leaves: the whole path, or the end of it, or only the file
+    told(a) { pen.font = `14px "${LOOK.face}"`; const px = $('by').clientWidth - 114 - pen.measureText(a.name + '  reading ').width, whole = (p) => pen.measureText(p).width <= px; return doing(a, false, (p) => (whole(p) ? p : fit(whole(base(p)) ? p : base(p), px, 14))) },
+    count(files, lines) { d.files = files.toLocaleString('en-US'); d.lines = lines.toLocaleString('en-US'); cells() },
+    asof(when, files) { d.past = when ? { when, files } : null; cells() },
+    on: {
+      town() { d.revs = []; d.n = 0; d.plan = null; list() }, layout() { d.plan = null },
+      edit({ f, agent, added, lost, bulk }) { if (!bulk) revise({ path: f.path, plus: added.length, minus: lost.length, who: agent?.name, colour: agent?.colour }) },
+      gone({ f, by }) { revise({ path: f.path, who: by?.name, colour: by?.colour, void: true }) },
+    },
+    // the numbers on the balloons, and what they point at. works.ts keeps the list while its leaders are up
+    parts() {
+      const c = globalThis.town?.crew?.[0]?.callers ?? null
+      if (c === d.listed) return
+      d.listed = c; const n = $('parts'); n.hidden = !c
+      if (!c) return
+      const total = c.list.length + c.more
+      n.replaceChildren(el('h2', { textContent: `${c.by.slice(0, 2).join(', ')} is named in ${total} place${total > 1 ? 's' : ''}` }), el('ol', {}, ...c.list.map((q) => el('li', { title: q.path }, el('i', { textContent: q.n }), el('span', { textContent: fit(base(q.path), 130, 14) }), el('em', { textContent: fit(q.floor, 118, 14) })))), ...(c.more ? [el('p', { textContent: `and ${c.more} more` })] : []))
+    },
+    // the key plan: folders and files are drawn once; you and the agents go on top, when they have moved
+    plan(world, agents, eye) {
+      if (!map.clientHeight) return null
+      const b = world.bounds, W = map.width, H = Math.round((map.clientHeight / map.clientWidth) * W)
+      if (map.height !== H) { map.height = H; d.plan = null }
+      const k = Math.min(W / (b.max.x - b.min.x + 8), H / (b.max.z - b.min.z + 8)), box = { k, x: (b.min.x + b.max.x) / 2 - W / k / 2, z: (b.min.z + b.max.z) / 2 - H / k / 2 }, X = (x) => (x - box.x) * k, Z = (z) => (z - box.z) * k
+      const sig = [eye.position.x, eye.position.z, eye.rotation.y * 20, ...[...agents.values()].flatMap((a) => [a.bot.root.position.x, a.bot.root.position.z])].map((v) => v.toFixed(0)).join() + world.files.size
+      if (d.plan && sig === d.drawn) return box
+      d.drawn = sig
+      if (!d.plan) {
+        const g = (d.plan = el('canvas', { width: W, height: H })).getContext('2d')
+        g.strokeStyle = g.fillStyle = LOOK.navy; g.lineWidth = 2
+        for (const q of world.districts.values()) g.strokeRect(X(q.x), Z(q.z), q.w * k, q.d * k)
+        for (const f of world.files.values()) if (f.pos) { g.globalAlpha = 0.72; g.fillRect(X(f.pos.x - 1.9), Z(f.pos.z - 2.2), 3.8 * k, Math.max(2, 2.2 * k)) }
+      }
+      const g = map.getContext('2d'), e = eye.position, dir = new THREE.Vector3(); eye.getWorldDirection(dir)
+      g.clearRect(0, 0, W, H)
+      // what you see from where you are
+      const a = Math.atan2(dir.x, -dir.z), x = Math.max(8, Math.min(W - 8, X(e.x))), z = Math.max(8, Math.min(H - 8, Z(e.z))), half = Math.atan(Math.tan((eye.fov * Math.PI) / 360) * eye.aspect), far = Math.min(W, 60 * k)
+      g.fillStyle = '#1550a826'; g.beginPath(); g.moveTo(x, z); for (const s of [-1, 1]) g.lineTo(x + Math.sin(a + s * half) * far, z - Math.cos(a + s * half) * far); g.closePath(); g.fill()
+      g.drawImage(d.plan, 0, 0)
+      g.save(); g.translate(x, z); g.rotate(a); g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 8); g.lineTo(0, 3); g.lineTo(-8, 8); g.closePath(); g.fillStyle = LOOK.navy; g.fill(); g.restore()
+      for (const q of agents.values()) if (!q.gone) { g.fillStyle = q.colour; g.strokeStyle = LOOK.navy; g.lineWidth = 2.5; g.beginPath(); g.arc(X(q.bot.root.position.x), Z(q.bot.root.position.z), 8, 0, 7); g.fill(); g.stroke() }
+      return box
+    },
+  }
+}
+
 export function hud(on) {
+  const block = LOOK.draft ? titleBlock() : null
   const map = $('map'), g = map.getContext('2d'), V = new THREE.Vector3()
-  let listed = '', counted = '', last = 0, stale = true, box = null
+  let listed = '', counted = '', last = 0, stale = true, box = null, list = $('agents').getBoundingClientRect(), told = ''
   const signs = new Map()
   $('keys').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) on.mode(b.dataset.mode) })
   $('agents').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) on.pick(b.dataset.id) })
@@ -30,6 +123,7 @@ export function hud(on) {
   let marks = []
   const clearMarks = () => { for (const k of marks) k.node.remove(); marks = [] }
   return {
+    on: block?.on, asof: block?.asof,
     // names pinned over files for a few seconds
     mark(list, colour, seconds) {
       clearMarks()
@@ -38,6 +132,13 @@ export function hud(on) {
     say(text, colour) { const n = $('say'); n.textContent = text; n.style.setProperty('--c', colour); n.classList.add('on'); clearTimeout(said); said = setTimeout(() => n.classList.remove('on'), 3200) },
     title(name) { $('name').textContent = name; document.title = `${name} · stage`; stale = true },
     tree() { stale = true },
+    // anything that is said beside the pointer. null: nothing
+    tip(text, x, y) {
+      const t = $('tip'); t.hidden = !text
+      if (!text) return
+      if (t.textContent !== text) t.textContent = text
+      t.style.transform = `translate(${Math.max(8, Math.min(x + 14, innerWidth - t.offsetWidth - 8))}px, ${Math.min(y + 16, innerHeight - t.offsetHeight - 8)}px)`
+    },
     lost(v) { $('lost').hidden = !v },
     hover(f, x, y) {
       const t = $('tip'); t.hidden = !f
@@ -47,7 +148,7 @@ export function hud(on) {
     update(world, agents, eye, cam) {
       // folder names, big enough to read from high up
       const far = cam.dist > 20
-      for (const d of world.districts.values()) {
+      if (!block) for (const d of world.districts.values()) {
         let n = signs.get(d.folder)
         if (!n) { n = Object.assign(document.createElement('div'), { className: 'sign', textContent: (d.folder || world.name) + '/' }); n.style.color = d.accent; $('tags').append(n); signs.set(d.folder, n) }
         V.set(d.x + d.w / 2, 0, d.z + d.d).project(eye)
@@ -56,7 +157,6 @@ export function hud(on) {
         if (seen) n.style.transform = `translate(${(V.x * 0.5 + 0.5) * innerWidth}px, ${(-V.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, 2px)`
       }
       for (const [k, n] of signs) if (!world.districts.has(k)) { n.remove(); signs.delete(k) }
-      const list = $('agents').getBoundingClientRect()
       if (marks[0] && performance.now() > marks[0].until) clearMarks()
       const pinned = []
       for (const k of marks) {
@@ -74,40 +174,45 @@ export function hud(on) {
         const t = a.bot.tag
         V.copy(a.bot.root.position); V.y += 1.55; V.project(eye)
         const seen = V.z < 1 && Math.abs(V.x) < 1.05 && Math.abs(V.y) < 1.1 && !a.gone
-        t.style.opacity = seen ? 1 : 0
+        if (a.seen !== seen) { a.seen = seen; t.style.opacity = seen ? 1 : 0 }
+        const name = a.name, line = doing(a, true)
+        if (t.firstChild.textContent !== name) { t.firstChild.textContent = name; a.size = null }
+        if (t.lastChild.textContent !== line) { t.lastChild.textContent = line; a.size = null }
         if (seen) {
-          const half = t.offsetWidth / 2, x = Math.max(half + 8, Math.min(innerWidth - half - 8, (V.x * 0.5 + 0.5) * innerWidth))
-          const top = list.width && x + half > list.left - 8 ? list.bottom + 10 : 8 // never under the list
-          const tall = t.offsetHeight
+          a.size ??= [t.offsetWidth, t.offsetHeight] // measured only when the words change
+          const half = a.size[0] / 2, x = Math.max(half + 8, Math.min(innerWidth - half - 8, (V.x * 0.5 + 0.5) * innerWidth))
+          const top = !block && list.width && x + half > list.left - 8 ? list.bottom + 10 : 8 // never under the list
+          const tall = a.size[1]
           let y = Math.max(top + tall, (-V.y * 0.5 + 0.5) * innerHeight)
           for (const o of [...taken].sort((p, q) => q.y - p.y)) if (Math.abs(o.x - x) < o.half + half && y > o.y - o.tall - 6 && y - tall < o.y + 6) y = o.y - o.tall - 6
           taken.push({ x, y, half, tall })
           t.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`
         }
-        const name = a.name, line = doing(a, true)
-        if (t.firstChild.textContent !== name) t.firstChild.textContent = name
-        if (t.lastChild.textContent !== line) t.lastChild.textContent = line
       }
       if (performance.now() - last < 120) return
       last = performance.now()
-      const rows = [...agents.values()].filter((a) => !a.gone).map((a) => [a.id, a.name, doing(a, false), a.colour, cam.mode === 'follow' && cam.who === a.id])
+      const rows = [...agents.values()].filter((a) => !a.gone).map((a) => [a.id, a.name, block ? block.told(a) : doing(a, false), a.colour, cam.mode === 'follow' && cam.who === a.id])
       const sig = JSON.stringify(rows)
       if (sig !== listed) {
         listed = sig
         $('agents').replaceChildren(...rows.map(([id, name, line, colour, here]) => {
-          const b = document.createElement('button'); b.dataset.id = id; b.style.setProperty('--c', colour); if (here) b.className = 'here'
+          const b = document.createElement('button'); b.dataset.id = id; if (block) b.title = agents.get(id)?.path ?? ''; b.style.setProperty('--c', colour); if (here) b.className = 'here'
           b.append(Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('span'), { textContent: line }))
           return b
         }))
-        stale = true
+        block?.room(); stale = true
       }
       if (stale) {
         stale = false
         let n = 0; for (const f of world.files.values()) n += f.lines.length
         const count = `${world.files.size} files · ${n.toLocaleString('en-US')} lines` + (rows.length ? ` · ${rows.length} agent${rows.length > 1 ? 's' : ''}` : '')
-        if (count !== counted) $('count').textContent = counted = count
+        if (block) block.count(world.files.size, n)
+        else if (count !== counted) $('count').textContent = counted = count
       }
-      $('where').textContent = cam.mode === 'read' && cam.file ? cam.file.path + ' · scroll to read, Esc to go back' : cam.mode === 'follow' && agents.get(cam.who)?.path ? agents.get(cam.who).path : ''
+      if (!block) list = $('agents').getBoundingClientRect()
+      const where = cam.mode === 'read' && cam.file ? cam.file.path + ' · scroll to read, Esc to go back' : cam.mode === 'follow' && !block && agents.get(cam.who)?.path ? agents.get(cam.who).path : ''
+      if (where !== told) $('where').textContent = told = where
+      if (block) { block.parts(); box = block.plan(world, agents, eye); return }
       // the map
       const b = world.bounds, k = Math.min(map.width / (b.max.x - b.min.x + 4), map.height / (b.max.z - b.min.z + 4))
       box = { k, x: (b.min.x + b.max.x) / 2 - map.width / k / 2, z: (b.min.z + b.max.z) / 2 - map.height / k / 2 }

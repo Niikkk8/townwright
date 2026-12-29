@@ -422,8 +422,8 @@ export class Drawing extends World {
     this.total = mode === 'whole' ? { value: f.lines.length, at: [x - 0.42, top + 0.34, z] } : null
     if (mode === 'open') return this.ink.set('note', this.note, segs) // the sheet is out: nothing may crowd the code
     const said = facts(f, this.links, this).filter((q) => q.kind !== 'lines').sort((a, b) => b.weight - a.weight).slice(0, 4), px = wide / 2
-    segs.push(...run([[px + 0.05, top, z], [px + 1.1, top + 1.05, z], [px + 1.5, top + 1.05, z]], { ...o, px: 1.4, colour: LOOK.line, from: 0.2, to: 0.7 }))
-    put('facts', said.map((q) => q.text).join('\n'), { at: [px + 1.65, top + 1.05, z], size: 0.42, mode: 'face-eye', shift: [0, -0.35], minPx: 9.5, weight: 1, order: [0.5, 1] })
+    segs.push(...run([[px + 0.05, top, z], [px + 0.4, top + 0.55, z], [px + 0.6, top + 0.55, z]], { ...o, px: 1.4, colour: LOOK.line, from: 0.2, to: 0.7 }))
+    put('facts', said.map((q) => q.text).join('\n'), { at: [px + 0.72, top + 0.55, z], size: 0.34, mode: 'face-eye', shift: [0, -0.35], minPx: 9.5, weight: 1, order: [0.5, 1] })
     this.ink.set('note', this.note, segs)
   }
   notes() {
@@ -444,19 +444,22 @@ export class Drawing extends World {
       P.set(f.node.position.x, f.label.top * f.grow + 0.1, f.node.position.z - 0.15).applyMatrix4(eye.matrixWorldInverse)
       if (P.z > -0.5) continue
       const px = k / -P.z, em = Math.max(f.label.size, 9 / 0.7 / px) * px, w = (f.label.wide / f.label.size) * em, h = f.label.rows * em * 1.1 * (looking ? 0.75 : 1)
-      list.push({ f, x: P.x * px, y: P.y * px + h / 2, w: w * 1.04, h: h * 0.94, rank: (f === this.hover ? 1e6 : 0) + (f.touchedAt ? 1e5 + f.touchedAt : 0) + (this.links.users.get(f.path)?.size ?? 0) * 60 + Math.min(900, f.lines.length) * 0.05 + (f.named ? 25 : 0) })
+      list.push({ f, far: -P.z > 45, keep: f === this.hover || !!f.touchedAt, x: P.x * px, y: P.y * px + h / 2, w: w * 1.04, h: h * 0.94, rank: (f === this.hover ? 1e6 : 0) + (f.touchedAt ? 1e5 + f.touchedAt : 0) + (this.links.users.get(f.path)?.size ?? 0) * 60 + Math.min(900, f.lines.length) * 0.05 + (f.named ? 25 : 0) })
     }
     list.sort((a, b) => b.rank - a.rank)
     const note = this.total && this.letters.texts.get('note facts')
-    if (note?.n) { const { tower, node } = this.noted; P.set(node.position.x + tower.wide / 2 + 1.65, tower.top + 1.05, node.position.z).applyMatrix4(eye.matrixWorldInverse); if (P.z < -0.5) { const px = k / -P.z, em = Math.min(20, Math.max(0.42 * px, 13.6)), w = (note.width / 0.42) * em, h = (note.height / 0.42) * em; taken.push({ x: P.x * px + w / 2, y: P.y * px - h / 2 + em, w, h }) } }
+    if (note?.n) { const { tower, node } = this.noted; P.set(node.position.x + tower.wide / 2 + 0.72, tower.top + 0.55, node.position.z).applyMatrix4(eye.matrixWorldInverse); if (P.z < -0.5) { const px = k / -P.z, em = Math.min(20, Math.max(0.42 * px, 13.6)), w = (note.width / 0.42) * em, h = (note.height / 0.42) * em; taken.push({ x: P.x * px + w / 2, y: P.y * px - h / 2 + em, w, h }) } }
     for (const f of this.files.values()) { // an opened sheet is never written over, and has the name of its file on it
       if (f.shown === null) continue
       const s = this.size(f); P.set(f.node.position.x, s.y, f.node.position.z + s.z).applyMatrix4(eye.matrixWorldInverse)
       if (P.z < -0.5) taken.push({ x: P.x * (k / -P.z), y: P.y * (k / -P.z), w: (WIDE + 0.5) * (k / -P.z), h: (s.h + 0.4) * (k / -P.z) })
     }
+    // from far off only the files that matter are named, a few to a folder: the rest say who they are on hover
+    const each = new Map()
     for (const q of list) {
-      const free = q.f.shown === null && q.f.grow > 0.5 && taken.every((o) => Math.abs(o.x - q.x) > (o.w + q.w) / 2 || Math.abs(o.y - q.y) > (o.h + q.h) / 2) && !this.behind(q.f, eye.position)
-      if (free) taken.push(q)
+      const n = each.get(q.f.folder) ?? 0, due = !q.far || q.keep || n < 3
+      const free = due && q.f.shown === null && q.f.grow > 0.5 && taken.every((o) => Math.abs(o.x - q.x) > (o.w + q.w) / 2 || Math.abs(o.y - q.y) > (o.h + q.h) / 2) && !this.behind(q.f, eye.position)
+      if (free) { taken.push(q); each.set(q.f.folder, n + 1) }
       q.f.named = free; this.letters.show('name ' + q.f.path, free)
     }
   }

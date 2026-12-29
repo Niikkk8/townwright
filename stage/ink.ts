@@ -113,7 +113,7 @@ void main(){
   float unit = len / max(.001, full * (to - from));
   kind = vec2(style, exp2(max(0., ceil(log2(9. * ratio / max(.001, unit))))));
   c = mix(tint.rgb, s2.rgb, s2.a);
-  c = mix(blue, c, s1.w * fade * (look.x < 1.7 ? mix(1., .55, smoothstep(40., 110., dist)) : 1.) * min(1., look.x));
+  c = mix(blue, c, s1.w * fade * (look.x < 1.7 ? mix(1., .55, smoothstep(34., 100., dist)) : mix(1.14, .86, smoothstep(36., 110., dist))) * min(1., look.x));
 }`, fragmentShader: `
 uniform float t; uniform vec4 lamp;
 varying float along; varying float wx; flat varying vec3 c; flat varying vec2 kind;
