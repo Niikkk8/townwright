@@ -70,7 +70,7 @@ if (p[0] === 'demo') {
   const s = await serve({ root, port, record: v.record, log: (m) => console.error(m) }).catch((e) => die(e.code === 'EADDRINUSE' ? `Port ${port} is in use. Try --port ${port + 1}` : e.message))
   const at = Number(new URL(s.url).port); let file = null
   try { file = hookFile(at); s.town.start = `claude --settings "${file}"` } catch (e) { console.error(`Could not write the hook file: ${e.message}. Edits still show, agents do not.`) }
-  console.log(`${s.town.name}: ${s.town.files.size} files on walls, ${s.town.hidden} left out (binary, too big, lock files or looks private)
+  console.log(`${s.town.name}: ${s.town.files.size} file${s.town.files.size === 1 ? '' : 's'} on walls, ${s.town.hidden} left out (binary, too big, lock files or looks private)
 
   ${s.url}
 

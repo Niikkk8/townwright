@@ -5,6 +5,22 @@
   "description": "Your repo as a town you can walk through, while Claude Code builds it.",
   "type": "module",
   "license": "MIT",
+  "author": "Niket Shah (https://niket.dev)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Niikkk8/townwright.git"
+  },
+  "homepage": "https://github.com/Niikkk8/townwright#readme",
+  "bugs": "https://github.com/Niikkk8/townwright/issues",
+  "keywords": [
+    "claude-code",
+    "claude",
+    "ai-agents",
+    "codebase-visualization",
+    "code-city",
+    "threejs",
+    "developer-tools"
+  ],
   "bin": {
     "townwright": "dist/town.js"
   },
