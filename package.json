@@ -1,7 +1,6 @@
 {
   "name": "townwright",
-  "version": "0.0.1",
-  "private": true,
+  "version": "0.1.0",
   "description": "Your repo as a town you can walk through, while Claude Code builds it.",
   "type": "module",
   "license": "MIT",
