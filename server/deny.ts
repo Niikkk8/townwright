@@ -5,9 +5,10 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { devNull } from 'node:os';
 import path from 'node:path';
+import type { CleanEvent, HookEvent, HookPayload, PatchHunk } from '../types/hooks.ts';
 
 // macOS keeps an accent as typed (one character or two) but treats both as one name; git there always says one character.
-export const nfc = process.platform === 'darwin' ? (s) => s.normalize('NFC') : (s) => s;
+export const nfc = process.platform === 'darwin' ? (s: string) => s.normalize('NFC') : (s: string) => s;
 
 const DENY = [
   /^\.env/, /\.env(\.|$)/, /^\.dev\.vars/, /^env\.(local|production|development)$/,
@@ -19,22 +20,22 @@ const DENY_DIRS = new Set(['.git', 'node_modules', '.ssh', '.aws', '.gnupg', '.a
 // "token" is a normal word in code (tokenizer.ts, tokens.css), so only non-code files are denied for it.
 const CODE = /\.(m?[jt]sx?|cjs|cts|py|rs|go|java|kt|swift|rb|php|c|h|cc|cpp|hpp|cs|css|scss|less|vue|svelte|md|mdx|html)$/;
 
-export function isDenied(rel) {
+export function isDenied(rel: string) {
   // Windows ignores trailing dots and spaces, and "a:b" opens a stream of a.
   const parts = rel.split(/[\\/]+/).filter((p) => p && p !== '.').map((p) => p.toLowerCase().replace(/[. ]+$/, ''));
   if (!parts.length || parts.some((p) => p === '' || p.includes(':'))) return true;
   if (parts.some((p) => DENY_DIRS.has(p) || DENY.some((r) => r.test(p)))) return true;
-  const name = parts.at(-1);
+  const name = parts.at(-1)!;
   return /token/.test(name) && !CODE.test(name);
 }
 
 // Real path inside root, "/" separated, or null. Follows symlinks, junctions and 8.3 short names.
-export function safeRel(root, input) {
+export function safeRel(root: string, input: unknown): string | null {
   if (typeof input !== 'string' || !input || input.includes('\0')) return null;
   if (/^[\\/]{2}/.test(input)) return null; // network and device paths: never touch them, even to check
   try {
     const base = realpathSync.native(root), asked = path.resolve(base, input);
-    let real;
+    let real: string;
     try { real = realpathSync.native(asked); }
     catch { real = path.join(realpathSync.native(path.dirname(asked)), path.basename(asked)); } // deleted, or not written yet
     const rel = path.relative(base, real);
@@ -46,14 +47,14 @@ export function safeRel(root, input) {
 }
 
 // A repo's own config can name a program for git to run (core.fsmonitor). Never let it: opening a town must not run code from the repo.
-export const GIT = (root) => ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${devNull}`, '-C', root]
-const git = (root, args) => execFileSync('git', [...GIT(root), ...args], { encoding: 'utf8', maxBuffer: 64e6, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+export const GIT = (root: string) => ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${devNull}`, '-C', root]
+const git = (root: string, args: string[]) => execFileSync('git', [...GIT(root), ...args], { encoding: 'utf8', maxBuffer: 64e6, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
 // Tracked files plus untracked ones that are not ignored. Throws outside a git repo: show nothing rather than guess.
-export function listFiles(root) {
+export function listFiles(root: string) {
   return [...new Set(git(root, ['ls-files', '-co', '--exclude-standard', '-z']).split('\0'))].filter((f) => f && safeRel(root, f));
 }
-export function isIgnored(root, rel) {
-  try { git(root, ['check-ignore', '-q', '--', rel]); return true; } catch (e) { return e.status !== 1; } // 1 = not ignored; an error counts as ignored
+export function isIgnored(root: string, rel: string) {
+  try { git(root, ['check-ignore', '-q', '--', rel]); return true; } catch (e) { return (e as { status?: number | null }).status !== 1; } // 1 = not ignored; an error counts as ignored
 }
 
 const SECRET = [
@@ -70,11 +71,11 @@ const BARE = /(secret|passw(or)?d|passphrase|[-_]key|api[-_]?key|access[-_]?key|
 SECRET.push(/\bbearer\s+(?![$<{%])[\w.~+/=-]{16,}/i)
 export const MASK = '[line hidden: looks like a secret]';
 // One long quoted word that mixes cases and digits, or a long run of hex: nobody types those by hand.
-const odd = (l) => { for (const [, w] of l.matchAll(/["'`]([\w+/=.-]{32,400})["'`]/g)) if (/^[0-9a-f]{40,}$/i.test(w) || (/\d/.test(w) && /[a-z]/.test(w) && /[A-Z]/.test(w) && !/[/.-].*[/.-]/.test(w))) return true; return false }
+const odd = (l: string) => { for (const [, w] of (l.matchAll(/["'`]([\w+/=.-]{32,400})["'`]/g) as Iterable<[string, string]>)) if (/^[0-9a-f]{40,}$/i.test(w) || (/\d/.test(w) && /[a-z]/.test(w) && /[A-Z]/.test(w) && !/[/.-].*[/.-]/.test(w))) return true; return false }
 // Only the first LOOK characters are searched and only the first CUT are ever sent, so a secret across the cut is still seen whole
 // and one enormous line cannot stall the search.
 const LOOK = 2000, CUT = 240
-export function maskLines(lines, file = '') {
+export function maskLines(lines: string[], file = '') {
   const config = CONFIG.test(file)
   let pem = false;
   return lines.map((full) => {
@@ -86,9 +87,15 @@ export function maskLines(lines, file = '') {
   });
 }
 
+export interface ReadRules {
+  maxLines?: number
+  maxBytes?: number
+  listed?: boolean
+  bytes?: Buffer | null // already read from disk
+}
 // The only way text gets on a wall. Null means: do not show the file at all.
 // listed: true only for paths that just came from listFiles(); it skips one git process per file (about 60 ms on Windows).
-export function readSafe(root, input, { maxLines = 5000, maxBytes = 1_000_000, listed = false, bytes = null } = {}) {
+export function readSafe(root: string, input: string, { maxLines = 5000, maxBytes = 1_000_000, listed = false, bytes = null }: ReadRules = {}) {
   const rel = safeRel(root, input);
   if (!rel || ((!listed || rel !== input) && isIgnored(root, rel))) return null; // a link resolves to a path git never listed: ask again
   try {
@@ -102,12 +109,12 @@ export function readSafe(root, input, { maxLines = 5000, maxBytes = 1_000_000, l
   } catch { return null; }
 }
 
-const EVENTS = new Set(['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'Stop', 'PermissionRequest', 'Notification']);
-const word = (v) => (typeof v === 'string' && /^[\w:.-]{1,100}$/.test(v) ? v : null);
+const EVENTS = new Set<unknown>(['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'Stop', 'PermissionRequest', 'Notification'] satisfies HookEvent[]);
+const word = (v: unknown) => (typeof v === 'string' && /^[\w:.-]{1,100}$/.test(v) ? v : null);
 // Builds a new object from named fields. Never spread or forward the payload.
-export function cleanEvent(root, p) {
+export function cleanEvent(root: string, p: HookPayload | null | undefined): CleanEvent | null {
   if (!p || typeof p !== 'object' || !EVENTS.has(p.hook_event_name)) return null;
-  const e = { event: p.hook_event_name, session: word(p.session_id), agent: word(p.agent_id), agentType: word(p.agent_type), tool: word(p.tool_name), call: word(p.tool_use_id), path: null, added: [], created: false };
+  const e: CleanEvent = { event: p.hook_event_name as HookEvent, session: word(p.session_id), agent: word(p.agent_id), agentType: word(p.agent_type), tool: word(p.tool_name), call: word(p.tool_use_id), path: null, added: [], created: false };
   const asked = p.tool_input?.file_path ?? p.tool_input?.notebook_path;
   if (asked === undefined) return e;
   const rel = safeRel(root, asked);
@@ -116,10 +123,10 @@ export function cleanEvent(root, p) {
   if (e.event !== 'PostToolUse') return e;
   const r = p.tool_response;
   if (e.tool === 'Write' && r?.type === 'create') { e.created = true; return e; } // every line is new
-  for (const h of Array.isArray(r?.structuredPatch) ? r.structuredPatch : []) {
-    let n = h?.newStart;
-    if (!Number.isInteger(n) || !Array.isArray(h.lines)) continue;
-    for (const l of h.lines) { if (l[0] === '+') e.added.push(n++); else if (l[0] === ' ') n++; }
+  for (const h of (Array.isArray(r?.structuredPatch) ? r.structuredPatch : []) as (PatchHunk | null)[]) {
+    let n = h?.newStart as number;
+    if (!Number.isInteger(n) || !Array.isArray(h!.lines)) continue;
+    for (const l of h!.lines as string[]) { if (l[0] === '+') e.added.push(n++); else if (l[0] === ' ') n++; }
   }
   return e;
 }

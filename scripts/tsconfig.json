@@ -1,0 +1,5 @@
+{
+  // Apart from the rest, because these files know what the pages leave on window (page.d.ts) and the app must not lean on that.
+  "extends": "../tsconfig.json",
+  "include": [".", "../proto", "../types"]
+}

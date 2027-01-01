@@ -1,8 +1,8 @@
 // Live check with a real clock, real keys and real edits on disk in the throwaway copy.
 import { appendFileSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { open } from './browser.ts'
-const D = 'demo/stray/', { b, p } = await open('http://127.0.0.1:4823/'), wait = (s) => p.waitForTimeout(s * 1000), at = () => p.evaluate(() => ({ mode: town.eye.mode, x: +town.eye.p.x.toFixed(1), z: +town.eye.p.z.toFixed(1), yaw: +town.eye.yaw.toFixed(2), lift: +town.eye.lift.toFixed(1), locked: !!document.pointerLockElement }))
-const req = []; p.on('request', (r) => req.push(r.url()))
+const D = 'demo/stray/', { b, p } = await open('http://127.0.0.1:4823/'), wait = (s: number) => p.waitForTimeout(s * 1000), at = () => p.evaluate(() => ({ mode: town.eye.mode, x: +town.eye.p.x.toFixed(1), z: +town.eye.p.z.toFixed(1), yaw: +town.eye.yaw.toFixed(2), lift: +town.eye.lift.toFixed(1), locked: !!document.pointerLockElement }))
+const req: string[] = []; p.on('request', (r) => req.push(r.url()))
 await p.click('#walk'); await wait(2.6); const a = await at(); await p.keyboard.down('w'); await wait(2); await p.keyboard.up('w'); await p.mouse.move(700, 300); await p.mouse.move(900, 320); await wait(.3); console.log('walk', JSON.stringify([a, await at()]))
 await p.keyboard.press('/'); await p.keyboard.type('chat.ts'); await p.keyboard.press('Enter'); await wait(2.4); await p.mouse.wheel(0, -900); await wait(1); console.log('find + climb', JSON.stringify(await at()), await p.textContent('#file'), await p.textContent('#line'))
 await p.screenshot({ path: 'shots/l1.png' })

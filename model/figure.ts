@@ -7,13 +7,13 @@ export const KITS = ['#e0784f', '#4f86c6', '#57a36b', '#9a78c4']
 const TALL = 0.6, SIZE = 1.8
 const YELLOW = { '5,3': '#aab4bd', '1,3': '#d99a1c', '7,3': '#353f49', '12,3': '#f0b323', '3,3': '#f0b323', '13,3': '#f0b323' }, DARK = { all: '#353f49' }
 
-export function figure(kit) {
+export function figure(kit: number) {
   const root = new THREE.Group(), body = new THREE.Group(); body.scale.setScalar(SIZE); root.add(body)
   const man = crowd('worker', 1, { Worker_Vest: KITS[kit % KITS.length] }); man.setMatrixAt(0, new THREE.Matrix4()); body.add(man)
   return {
     root,
     // what the person is doing: flying over, working on the wall, or waiting
-    pose(now, work, flying) { man.play(0, work ? 'work' : 'idle', now) },
+    pose(now: number, work: boolean, flying: boolean) { man.play(0, work ? 'work' : 'idle', now) },
   }
 }
 // The platform, the frame under it and its base. The frame is stacked to the ground while somebody works.
@@ -26,7 +26,7 @@ export function lift() {
   return {
     basket, under,
     // height: how far the basket floor is above the ground. out: 0 folded away, 1 standing
-    reach(x, floor, z, height, out) {
+    reach(x: number, floor: number, z: number, height: number, out: number) {
       under.visible = out > 0.01 && height > 0.3
       if (!under.visible) return
       under.position.set(x, floor - height, z)

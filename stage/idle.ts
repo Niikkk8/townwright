@@ -6,22 +6,25 @@ import { STYLE, run, seg } from './ink.ts'
 import { HATCH } from './fill.ts'
 import { day } from './facts.ts'
 import { CALM } from './instruments.ts'
+import type { Drawing } from './world.ts'
+import type { Fact } from './facts.ts'
+import type { Building, Ctx, Listeners, OnStage, Seg, Spot } from './types.ts'
 
-const REST = 8, NOTE = { every: [22, 32], alone: 18, plot: 1.15, hold: 4, rub: 0.45, again: 12 } // seconds nobody works before it starts; the field notes; how many different ones before one may come back
+const REST = 8, NOTE = { every: [22, 32] as const, alone: 18, plot: 1.15, hold: 4, rub: 0.45, again: 12 } // seconds nobody works before it starts; the field notes; how many different ones before one may come back
 const LAMP = { first: 90, every: 210, takes: 7 }, REDRAW = { first: 240, every: 600, sink: 1.5, draws: 10, back: 0.35 }
 const TALLER = 1.2 // how much the elevation is stretched, as in paper.ts
-const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), smooth = (u) => { u = clamp(u); return u * u * (3 - 2 * u) }
-const between = ([a, b]) => a + Math.random() * (b - a)
-const works = () => globalThis.town?.crew[0]
+const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v)), smooth = (u: number) => { u = clamp(u); return u * u * (3 - 2 * u) }
+const between = ([a, b]: readonly [number, number]) => a + Math.random() * (b - a)
+const works = () => (globalThis as OnStage).town?.crew[0]
 
 // three branches outside the window, as shadows: one in each colour channel, so that each can move by itself
 function branches() {
   const S = 1024, layers = [0, 1, 2].map((k) => {
-    const g = Object.assign(document.createElement('canvas'), { width: S, height: S }).getContext('2d')
+    const g = Object.assign(document.createElement('canvas'), { width: S, height: S }).getContext('2d')!
     g.fillStyle = '#000'; g.fillRect(0, 0, S, S); g.fillStyle = g.strokeStyle = '#fff'; g.lineCap = 'round'; g.filter = `blur(${[2.5, 5, 3.5][k]}px)`
     let n = 7 + k * 13; const rnd = () => (n = (n * 48271) % 2147483647) / 2147483647
-    const leaf = (x, y, a, l) => { g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(l * 0.3, -l * 0.26, l * 0.72, -l * 0.2, l, 0); g.bezierCurveTo(l * 0.72, l * 0.2, l * 0.3, l * 0.26, 0, 0); g.fill(); g.restore() }
-    const twig = (x, y, a, long, thick) => {
+    const leaf = (x: number, y: number, a: number, l: number) => { g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(l * 0.3, -l * 0.26, l * 0.72, -l * 0.2, l, 0); g.bezierCurveTo(l * 0.72, l * 0.2, l * 0.3, l * 0.26, 0, 0); g.fill(); g.restore() }
+    const twig = (x: number, y: number, a: number, long: number, thick: number) => {
       const steps = Math.round(long / 26)
       for (let i = 0; i < steps; i++) { const nx = x + Math.cos(a) * 26, ny = y + Math.sin(a) * 26; g.lineWidth = Math.max(2, thick * (1 - i / steps)); g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke(); x = nx; y = ny; a += (rnd() - 0.46) * 0.14; if (i) leaf(x, y, a + (i % 2 ? 1 : -1) * (0.55 + rnd() * 0.5), 50 + rnd() * 34); if (thick > 6 && i % 5 === 3) twig(x, y, a + (rnd() < 0.5 ? 1 : -1) * 0.7, long * 0.45, thick * 0.55) }
       leaf(x, y, a, 62)
@@ -35,8 +38,35 @@ function branches() {
   return t
 }
 
+/** A field note on the sheet. out: it is being rubbed out. */
+interface Note { t: number; f: Building; q: Fact; size: number; at: Spot; hot: string; said: string | null; out: boolean }
+/** The town drawn again in the order it was committed. */
+interface Redraw { t: number; back: number | null; list: { f: Building; at: number }[]; said: string; close: boolean }
+
 export class Idle {
-  constructor(ctx) {
+  quiet: number
+  ctx: Ctx
+  time: number
+  still: number
+  pool: { f: Building; said: Fact[] }[]
+  told: Building[]
+  note: Note | null
+  nextNote: number
+  nextLamp: number
+  lamp: { t: number; out: number | null } | null
+  nextDraw: number
+  redraw: Redraw | null
+  slot: number
+  leaves: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[]
+  caps: THREE.Mesh[]
+  glow: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
+  fall: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
+  rig: THREE.Group
+  tube: THREE.Mesh
+  on: Listeners
+  asked?: number
+  kinds?: string[]
+  constructor(ctx: Ctx) {
     const { scene, ink } = ctx
     this.ctx = ctx; this.time = 0; this.quiet = 0; this.still = 0; this.pool = []; this.told = []; this.note = null; this.nextNote = 1; this.nextLamp = LAMP.first - REST; this.lamp = null; this.nextDraw = REDRAW.first - REST; this.redraw = null; this.slot = ink.slot()
     // sunlight through a window, with leaves in it. From above it lies over the whole town; from near by only on the paper, behind
@@ -89,7 +119,7 @@ void main(){
     const w = (s.x1 - s.x0) * 0.56, d = s.z1 - this.ctx.paper.back; for (const m of this.leaves) { m.scale.set(w, 1, d); m.position.set(s.x0 + w / 2, 0.004, this.ctx.paper.back + d / 2) }
   }
 
-  update(dt) {
+  update(dt: number) {
     const { ctx } = this, world = ctx.world()
     if (!world?.laid || !ctx.paper.size) return
     this.time += dt; this.still += dt
@@ -117,17 +147,17 @@ void main(){
   }
 
   // ---- field notes: one true sentence about one building
-  gather(world) { // looked up one file at a time, so that no frame has to wait for it
+  gather(world: Drawing) { // looked up one file at a time, so that no frame has to wait for it
     if (this.pool.length > 14 || this.time - (this.asked ?? 0) < 0.35) return
     this.asked = this.time
     const files = [...world.files.values()].filter((f) => f.tower && !f.soon && !this.pool.some((p) => p.f === f) && !this.told.includes(f))
     if (!files.length) return
-    const { links, facts } = this.ctx, users = (f) => links.users.get(f.path)?.size ?? 0, r = Math.random()
+    const { links, facts } = this.ctx, users = (f: Building) => links.users.get(f.path)?.size ?? 0, r = Math.random()
     const f = r < 0.2 ? files.reduce((m, q) => (users(q) > users(m) ? q : m)) : r < 0.35 ? files.reduce((m, q) => (q.lines.length > m.lines.length ? q : m)) : r < 0.5 ? files.reduce((m, q) => ((q.born ?? 0) > (m.born ?? 0) ? q : m)) : files[Math.floor(Math.random() * files.length)]
     const said = facts.facts(f, links, world).filter((q) => q.kind !== 'floors').sort((a, b) => b.weight - a.weight)
     if (said.length) this.pool.push({ f, said: said.slice(0, 3) })
   }
-  begin(world) {
+  begin(world: Drawing) {
     const { cam, eye, letters, ink, fill, paper } = this.ctx, far = cam.mode === 'overview' || cam.dist > 45
     const fit = this.pool.filter((p) => world.files.get(p.f.path) === p.f && p.f !== world.noted && p.f.shown === null && (far || (p.f.pos.distanceTo(eye.position) < 42 && new THREE.Vector3(p.f.pos.x, 2, p.f.pos.z).project(eye).toArray().every((v, i) => Math.abs(v) < (i ? 0.9 : 0.6)))))
     if (!fit.length) { if (this.pool.length > 14) this.pool.splice(0, 5); return false }
@@ -141,11 +171,11 @@ void main(){
     const w = Math.max(letters.width(q.text, size), letters.width(name, small)) + pad * 2, h = size * 2.35, s = x > (world.bounds.min.x + world.bounds.max.x) / 2 ? -1 : 1, px = x + s * (wide / 2 + size * 1.1), l = s > 0 ? px : px - w, m = l + w / 2
     // high enough that nothing in front of it is in the way
     const slope = Math.tan(Math.max(0.05, letters.pitch)); let y = top + size * 1.3
-    for (const g of world.files.values()) if (g !== f && g.tower && g.pos.z > z && Math.abs(g.pos.x - m) < w / 2 + 2) y = Math.max(y, g.tower.top + 1.2 - (g.pos.z - g.tower.floors.at(-1).d - z) * slope)
+    for (const g of world.files.values()) if (g !== f && g.tower && g.pos.z > z && Math.abs(g.pos.x - m) < w / 2 + 2) y = Math.max(y, g.tower.top + 1.2 - (g.pos.z - g.tower.floors.at(-1)!.d - z) * slope)
     y = Math.min(y, top + size * 5)
-    const zf = z + 0.12, tint = { colour: hot }, k = size * 0.55, segs = []
+    const zf = z + 0.12, tint = { colour: hot }, k = size * 0.55, segs: Seg[] = []
     // the building again, in a heavy line whose ends run on past its corners
-    const W = wide / 2 + 0.1, D = f.tower.floors.at(-1).d
+    const W = wide / 2 + 0.1, D = f.tower.floors.at(-1)!.d
     for (const X of [-W, W]) segs.push(seg([x + X, -0, zf], [x + X, top + k, zf], { ...tint, px: 2.6, from: 0, to: 0.16 }))
     segs.push(seg([x - W - k, top + 0.04, zf], [x + W + k, top + 0.04, zf], { ...tint, px: 2.6, from: 0.08, to: 0.24 }), seg([x - W - k, 0.03, zf], [x + W + k, 0.03, zf], { ...tint, px: 2.6, from: 0, to: 0.16 }))
     segs.push(seg([x + W, top + 0.04, zf + k], [x + W, top + 0.04, z - D - k], { ...tint, px: 2, from: 0.1, to: 0.26 }), seg([x - W, top + 0.04, zf + k], [x - W, top + 0.04, z - D - k], { ...tint, px: 2, from: 0.1, to: 0.26 }))
@@ -154,7 +184,7 @@ void main(){
     const zb = zf + size * 0.5 // the board stands a little in front, clear of the names behind it
     segs.push(...run([[l, y, zb], [l + w, y, zb], [l + w, y + h, zb], [l, y + h, zb], [l, y, zb]], { px: 2, colour: hot, from: 0.36, to: 0.52 }))
     // where the same building is on the elevation at the back
-    const { foot, zw } = paper.size, H = top * TALLER, base = paper.back, up = []
+    const { foot, zw } = paper.size, H = top * TALLER, base = paper.back, up: Spot[] = []
     if (z - D < base + 90 && eye.position.z > zw) {
       for (let i = 0; i <= 8; i++) { const c = paper.map(x, base - 7 * (Math.PI / 2) * (i / 8)); up.push([c[0], Math.max(0.03, c[1]), c[2] + 0.12]) }
       segs.push(...run([[x, 0.03, z - D], ...up, [x, foot, zw + 0.12]], { px: 2, style: STYLE.hidden, colour: hot, from: 0.12, to: 0.62 }))
@@ -167,65 +197,65 @@ void main(){
     this.note = { t: 0, f, q, size, at: [l + pad, y + size * 0.46, zb + 0.04], hot, said: null, out: false }
     return true
   }
-  show(dt, world) {
+  show(dt: number, world: Drawing) {
     const n = this.note, { ink, letters } = this.ctx
-    n.t += dt
-    if (world.files.get(n.f.path) !== n.f || n.f.pos.distanceToSquared(n.f.node.position) > 1) n.t = Math.max(n.t, NOTE.plot + NOTE.hold)
-    const left = n.t - NOTE.plot - NOTE.hold, u = left > 0 ? 1 - left / NOTE.rub : smooth(n.t / NOTE.plot)
+    n!.t += dt
+    if (world.files.get(n!.f.path) !== n!.f || n!.f.pos.distanceToSquared(n!.f.node.position) > 1) n!.t = Math.max(n!.t, NOTE.plot + NOTE.hold)
+    const left = n!.t - NOTE.plot - NOTE.hold, u = left > 0 ? 1 - left / NOTE.rub : smooth(n!.t / NOTE.plot)
     if (u <= 0) return this.wipe()
     ink.state(this.slot, { drawn: u })
     // the figure counts up to what is true
-    const v = n.q.value, now = v ? Math.round(v * (1 - (1 - clamp((n.t - 0.45) / 1.1)) ** 3)) : 0, text = v ? n.q.text.replace(v.toLocaleString('en-US'), now.toLocaleString('en-US')) : n.q.text
-    if (text !== n.said) { n.said = text; letters.put('field text', this.slot, text, { at: n.at, size: n.size, colour: n.hot, weight: 1.6, order: [0.45, 0.85] }) }
+    const v = n!.q.value, now = v ? Math.round(v * (1 - (1 - clamp((n!.t - 0.45) / 1.1)) ** 3)) : 0, text = v ? n!.q.text.replace(v.toLocaleString('en-US'), now.toLocaleString('en-US')) : n!.q.text
+    if (text !== n!.said) { n!.said = text; letters.put('field text', this.slot, text, { at: n!.at, size: n!.size, colour: n!.hot, weight: 1.6, order: [0.45, 0.85] }) }
   }
   wipe() { const { ink, fill, letters } = this.ctx; ink.drop('field note'); fill.drop('field note'); letters.drop('field name'); letters.drop('field text'); this.note = null }
 
   // ---- the exposure lamp: a bar of light goes over the sheet, and under it you see through the walls
-  shine(dt) {
+  shine(dt: number) {
     const { ink, paper, world } = this.ctx, l = this.lamp, s = paper.size, wide = clamp((s.x1 - s.x0) * 0.05, 3, 9)
-    l.t += dt; if (l.out !== null) l.out -= dt
-    const u = l.t / LAMP.takes, on = smooth(l.t / 0.5) * smooth((LAMP.takes - l.t) / 0.5) * (l.out === null ? 1 : clamp(l.out / 0.3))
-    if (u >= 1 || (l.out !== null && l.out <= 0)) { this.lamp = null; this.rig.visible = false; ink.lamp.set(0, 6, 0, 0); return }
+    l!.t += dt; if (l!.out !== null) l!.out -= dt
+    const u = l!.t / LAMP.takes, on = smooth(l!.t / 0.5) * smooth((LAMP.takes - l!.t) / 0.5) * (l!.out === null ? 1 : clamp(l!.out / 0.3))
+    if (u >= 1 || (l!.out !== null && l!.out <= 0)) { this.lamp = null; this.rig.visible = false; ink.lamp.set(0, 6, 0, 0); return }
     const x = s.x0 - wide + (s.x1 - s.x0 + wide * 2) * (0.5 - 0.5 * Math.cos(Math.PI * (0.08 + 0.84 * u))), y = Math.max(...[...world().files.values()].map((f) => f.tower?.top ?? 0)) + 2.2, z0 = paper.back - 1, long = s.z1 + 1 - z0
     ink.lamp.set(x, wide, on, 0)
     this.rig.visible = true; this.rig.position.set(x, y, z0 + long / 2); this.tube.scale.set(on, on, long); this.glow.scale.set(1, long, 1); this.fall.scale.set(1, y, long); this.glow.material.uniforms.on.value = on; this.caps.forEach((c, i) => { c.position.z = (i ? 1 : -1) * (long / 2 + 0.6); c.scale.setScalar(on) })
   }
 
   // ---- the redraw: back to bare paper, and the town again in the order it was committed
-  history(world) {
-    const files = [...world.files.values()].filter((f) => f.tower && !f.soon), dates = [...new Set(files.map((f) => f.born).filter(Boolean))].sort((a, b) => a - b)
+  history(world: Drawing) {
+    const files = [...world.files.values()].filter((f) => f.tower && !f.soon), dates = [...new Set(files.map((f) => f.born).filter(Boolean))].sort((a, b) => a! - b!)
     if (dates.length < 3) return false
     files.sort((a, b) => (a.born ?? 9e15) - (b.born ?? 9e15) || a.path.localeCompare(b.path))
     const n = files.length, span = REDRAW.draws - 1.5
-    this.redraw = { t: 0, back: null, list: files.map((f, i) => ({ f, at: REDRAW.sink + 0.2 + (span * i) / n })), said: '', close: dates.at(-1) - dates[0] < 14 * 86400 } // a young repo: the time of day says more
+    this.redraw = { t: 0, back: null, list: files.map((f, i) => ({ f, at: REDRAW.sink + 0.2 + (span * i) / n })), said: '', close: dates.at(-1)! - dates[0]! < 14 * 86400 } // a young repo: the time of day says more
     return true
   }
   cancel() { if (this.redraw && this.redraw.back === null) this.redraw.back = 0 }
-  redrawing(dt, world) {
+  redrawing(dt: number, world: Drawing) {
     const r = this.redraw, { ink, ui, letters, paper } = this.ctx
-    r.t += dt
-    const over = r.t > REDRAW.sink + REDRAW.draws, clouds = works()?.records
-    if (over && r.back === null) r.back = 0
-    if (r.back !== null) {
-      r.back += dt
-      const u = r.back / REDRAW.back
-      if (u >= 1) { for (const { f } of r.list) f.draw = null; world.sheet = null; for (const c of clouds?.values() ?? []) if (c.slot) ink.state(c.slot, { drawn: 0.02 + 0.98 * c.p }); ui.asof?.(null); letters.drop('as of'); this.redraw = null; return }
-      for (const { f } of r.list) f.draw = Math.max(f.draw ?? 1, u)
+    r!.t += dt
+    const over = r!.t > REDRAW.sink + REDRAW.draws, clouds = works()?.records
+    if (over && r!.back === null) r!.back = 0
+    if (r!.back !== null) {
+      r!.back += dt
+      const u = r!.back / REDRAW.back
+      if (u >= 1) { for (const { f } of r!.list) f.draw = null; world.sheet = null; for (const c of clouds?.values() ?? []) if (c.slot) ink.state(c.slot, { drawn: 0.02 + 0.98 * c.p }); ui.asof?.(null); letters.drop('as of'); this.redraw = null; return }
+      for (const { f } of r!.list) f.draw = Math.max(f.draw ?? 1, u)
       world.sheet = { brushed: 1, front: 1, wall: Math.max(world.sheet?.wall ?? 1, u) }
       return
     }
-    const down = 1 - smooth(r.t / REDRAW.sink)
-    let done = 0, last = null
-    for (const { f, at } of r.list) {
-      const u = (r.t - at) / 1.3
-      f.draw = r.t < REDRAW.sink ? down : clamp(u); if (u > 0) { done++; if (f.born) last = f.born }
+    const down = 1 - smooth(r!.t / REDRAW.sink)
+    let done = 0, last: number | null = null
+    for (const { f, at } of r!.list) {
+      const u = (r!.t - at) / 1.3
+      f.draw = r!.t < REDRAW.sink ? down : clamp(u); if (u > 0) { done++; if (f.born) last = f.born }
     }
-    world.sheet = { brushed: 1, front: 1, wall: r.t < REDRAW.sink ? down : clamp((r.t - REDRAW.sink - 1) / (REDRAW.draws - 1.5)) }
+    world.sheet = { brushed: 1, front: 1, wall: r!.t < REDRAW.sink ? down : clamp((r!.t - REDRAW.sink - 1) / (REDRAW.draws - 1.5)) }
     for (const c of clouds?.values() ?? []) if (c.slot) ink.state(c.slot, { drawn: 0 })
-    if (r.t < REDRAW.sink) return
-    const at = new Date(last * 1000), when = !last ? '' : r.close ? `${day(last)}, ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}` : day(last), text = `${when} · ${done} FILE${done === 1 ? '' : 'S'}`
-    if (text === r.said || !last) return
-    r.said = text; ui.asof?.(when, done)
+    if (r!.t < REDRAW.sink) return
+    const at = new Date(last! * 1000), when = !last ? '' : r!.close ? `${day(last)}, ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}` : day(last), text = `${when} · ${done} FILE${done === 1 ? '' : 'S'}`
+    if (text === r!.said || !last) return
+    r!.said = text; ui.asof?.(when, done)
     const { L, Q } = paper.frame, size = clamp((Q - L) * 0.0165, 1, 3)
     letters.put('as of', 0, text, { at: [L + (Q - L) * 0.485, 0.012, world.bounds.max.z + 9.6], size, mode: 'ground', colour: LOOK.line, weight: 2 })
   }

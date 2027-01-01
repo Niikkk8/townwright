@@ -1,6 +1,72 @@
 // The art direction. ?look=day | model | neon picks one; the rest of the code only reads from here.
+import type { BlockKind } from './types.ts'
+
+/** Colours of code: text, comment, string, keyword, number, call, type. */
+type Ink = string[]
+/** An opened floor: what it is made of and written with. */
+export interface Sheet {
+  paper: string
+  title: string
+  dim: string
+  number: string
+  ink: Ink
+  fresh?: string // r, g, b behind a new line
+  freshNumber?: string
+}
+export interface Look extends Sheet {
+  face: string
+  draft: number // 1: drawn, not built
+  sheet: Sheet | null
+  accents: string[] // one for each folder
+  sky: string[] // low, high, glow
+  aurora: number
+  stars: number
+  sun: number
+  fog: string
+  ground: string[] // base, grid, sweep
+  slab: [colour: string, strength: number]
+  mirror: number
+  wall: string
+  tint: number
+  muted: string
+  rough: number
+  metal: number
+  windows: number
+  edges: string | null
+  toon: number
+  studs: number
+  plate: [tall: number, colour: string | number] | null // a number darkens the folder's own colour
+  floor: number // which pattern, see GROUND in life.ts
+  floorY: number
+  planet: number
+  hemi: [sky: string, ground: string, strength: number]
+  key: [colour: string, strength: number, from: [number, number, number]]
+  env: number
+  shadows: number
+  bloom: number
+  exposure: number
+  weather?: number
+}
+/** What only the drawing has. */
+export interface Blueprint {
+  blue: string
+  blueDeep: string
+  roof: string
+  line: string
+  line2: string
+  line3: string
+  cotton: string
+  navy: string
+  red: string
+  redInk: string
+  gold: string
+  mint: string
+  desk: string
+  wash: Record<BlockKind, string>
+}
+
 const NIGHT_INK = ['#dbe3f2', '#6f809c', '#b9e48b', '#c99cff', '#ffa977', '#86b4ff', '#62dccb']
-const night = {
+const night: Look = {
   face: 'Familjen Grotesk', draft: 0, sheet: null,
   accents: ['#2dd4a7', '#a78bfa', '#60a5fa', '#f472b6', '#fbbf24', '#a3e635', '#fb7185', '#38bdf8'],
   paper: '#0c1220', title: '#f2f5fb', dim: '#7f8da8', number: '#4d5b76', ink: NIGHT_INK,
@@ -10,7 +76,7 @@ const night = {
   edges: null, toon: 0, studs: 0, plate: null, floor: 0, floorY: 0, planet: 0,
   hemi: ['#000000', '#000000', 0], key: ['#dbe6ff', 1.6, [-4, 9, 7]], env: 0.55, shadows: 0, bloom: 0, exposure: 1,
 }
-const looks = {
+const looks: Record<string, Look & Partial<Blueprint>> = {
   night,
   // bright toy bricks on baseplates, studs on every roof
   toy: { ...night,
@@ -81,4 +147,4 @@ const looks = {
     wall: '#0d0a1c', tint: 0.16, muted: '#3b2d66', rough: 0.25, metal: 0.8, bloom: 0.85, env: 0.35,
   },
 }
-export const LOOK = looks[new URLSearchParams(globalThis.location?.search).get('look')] ?? looks.blueprint
+export const LOOK = (looks[new URLSearchParams(globalThis.location?.search).get('look')!] ?? looks.blueprint) as Look & Blueprint // what only the drawing has is only read there

@@ -5,27 +5,35 @@ import data from 'virtual:kit'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { UNPACK } from './colour.ts'
 import { white } from './light.ts'
+import type { Paint, Person } from './types.ts'
+import type { ModelData, PersonData } from '../types/kit.ts'
 
-const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
+/** A model, unpacked. */
+interface Model { sw: string[]; position: Float32Array; normal: Float32Array; colour: Uint8Array; swatch: Uint8Array; index: Uint16Array; min: number[]; size: number[] }
+interface Rig { g: THREE.BufferGeometry; m: THREE.MeshStandardMaterial; clips: PersonData['clips'] }
+/** Where and how a piece is set down. raw: keep its own size. */
+interface Placing { x?: number; y?: number; z?: number; w?: number; h?: number; d?: number; yaw?: number; roll?: number; paint?: Paint; raw?: boolean }
+
+const bytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
 export const WALL = 1, TRIM = 2, ACCENT = 3, ROOF = 4, GLASS = 5
-const raw = new Map(), C = new THREE.Color()
-export const parse = (name) => {
+const raw = new Map<string, Model>(), C = new THREE.Color()
+export const parse = (name: string) => {
   let m = raw.get(name)
   if (m) return m
-  const d = data[name]; if (!d) throw new Error('no model ' + name)
+  const d = data[name] as ModelData | undefined; if (!d) throw new Error('no model ' + name)
   const p = new Int16Array(bytes(d.p).buffer), position = Float32Array.from(p, (v) => v / 2000), normal = Float32Array.from(new Int8Array(bytes(d.n).buffer), (v) => v / 127)
   const min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9]; position.forEach((v, i) => { const k = i % 3; min[k] = Math.min(min[k], v); max[k] = Math.max(max[k], v) })
   raw.set(name, (m = { ...d, position, normal, colour: bytes(d.c), swatch: bytes(d.s), index: new Uint16Array(bytes(d.i).buffer), min, size: max.map((v, k) => v - min[k]) }))
   return m
 }
-const lum = (r, g, b) => r * 0.3 + g * 0.6 + b * 0.1
+const lum = (r: number, g: number, b: number) => r * 0.3 + g * 0.6 + b * 0.1
 // paint: { swatch: a colour to use instead, or one of WALL, TRIM, ... }. unit: squeeze into a 1 x 1 x 1 box standing on the floor.
-export function geometry(name, paint = {}, unit = true) {
+export function geometry(name: string, paint: Paint = {}, unit = true) {
   const m = parse(name), n = m.swatch.length, position = m.position.slice(), color = new Float32Array(n * 3), mk = new Float32Array(n)
   // the lightest point of each painted swatch counts as full paint, so the pack's soft shading survives
   const top = m.sw.map(() => 1); for (let i = 0; i < n; i++) top[m.swatch[i]] = Math.max(top[m.swatch[i]], lum(m.colour[i * 3], m.colour[i * 3 + 1], m.colour[i * 3 + 2]))
   for (let i = 0; i < n; i++) {
-    const s = m.swatch[i], to = paint[m.sw[s]] ?? paint.all, rgb = m.colour.subarray(i * 3, i * 3 + 3), shade = lum(...rgb) / top[s]
+    const s = m.swatch[i], to = paint[m.sw[s]] ?? paint.all, rgb = m.colour.subarray(i * 3, i * 3 + 3), shade = lum(...rgb as unknown as [number, number, number]) / top[s]
     if (typeof to === 'number') { mk[i] = to; color.fill(0.35 + 0.65 * shade, i * 3, i * 3 + 3) }
     else { if (to) C.set(to).multiplyScalar(0.55 + 0.45 * shade); else C.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace); C.toArray(color, i * 3) }
   }
@@ -42,7 +50,7 @@ export function geometry(name, paint = {}, unit = true) {
   return g
 }
 // The one material for every model. iP holds this copy's four paints as packed numbers: wall, trim, accent, roof.
-const made = new Map()
+const made = new Map<string, THREE.MeshStandardMaterial>()
 export function material({ painted = false, moving = false, begin = '', front = '' } = {}) {
   const key = painted + '|' + moving + '|' + begin + '|' + front
   let m = made.get(key)
@@ -61,22 +69,22 @@ export function material({ painted = false, moving = false, begin = '', front = 
   return m
 }
 // a model as a plain mesh or an instanced one, at its own size
-export function model(name, paint) { const m = new THREE.Mesh(geometry(name, paint, false), material({ moving: true })); m.castShadow = m.receiveShadow = true; return m }
+export function model(name: string, paint?: Paint) { const m = new THREE.Mesh(geometry(name, paint, false), material({ moving: true })); m.castShadow = m.receiveShadow = true; return m }
 
 // one copy of a model, painted, sized and set down, as plain geometry to be merged with others
-export const piece = (name, { x = 0, y = 0, z = 0, w = 1, h = 1, d = 1, yaw = 0, roll = 0, paint = {}, raw = false } = {}) => geometry(name, paint, !raw).scale(w, h, d).rotateZ(roll).rotateY(yaw).translate(x, y, z)
-export const solid = (parts, parent) => { const m = new THREE.Mesh(mergeGeometries(parts.flat()), material({ moving: true })); m.castShadow = m.receiveShadow = true; parent?.add(m); return m }
+export const piece = (name: string, { x = 0, y = 0, z = 0, w = 1, h = 1, d = 1, yaw = 0, roll = 0, paint = {}, raw = false }: Placing = {}) => geometry(name, paint, !raw).scale(w, h, d).rotateZ(roll).rotateY(yaw).translate(x, y, z)
+export const solid = (parts: (THREE.BufferGeometry | THREE.BufferGeometry[])[], parent: THREE.Object3D) => { const m = new THREE.Mesh(mergeGeometries(parts.flat()), material({ moving: true })); m.castShadow = m.receiveShadow = true; parent?.add(m); return m }
 
 // The people. Their clips are a texture of bone matrices, one row a frame, and the graphics card bends the mesh.
 // Each copy says which row it is on (iF), so a whole crowd is one draw for each kind of person.
 export const FPS = 24
-const rigs = new Map()
+const rigs = new Map<string, Rig>()
 const SKIN = 'mat4 bone(float j){ int x = int(j) * 3, y = int(iF + .5); return transpose(mat4(texelFetch(boneMap, ivec2(x, y), 0), texelFetch(boneMap, ivec2(x + 1, y), 0), texelFetch(boneMap, ivec2(x + 2, y), 0), vec4(0., 0., 0., 1.))); }'
 // name: a file in assets/crowd. paint: { material name: colour to wear instead }
-function rig(name, paint) {
+function rig(name: string, paint: Paint) {
   const key = name + JSON.stringify(paint)
   if (rigs.has(key)) return rigs.get(key)
-  const d = data['crowd/' + name]; if (!d) throw new Error('no person ' + name)
+  const d = data['crowd/' + name] as PersonData | undefined; if (!d) throw new Error('no person ' + name)
   const position = new Float32Array(bytes(d.p).buffer), n = position.length / 3, swatch = bytes(d.s), color = new Float32Array(n * 3)
   for (let i = 0; i < n; i++) { const to = paint[d.sw[swatch[i]]]; if (to) C.set(to); else C.setRGB(...d.rgb[swatch[i]]); C.toArray(color, i * 3) }
   const g = new THREE.BufferGeometry()
@@ -84,7 +92,7 @@ function rig(name, paint) {
   g.setAttribute('sI', new THREE.BufferAttribute(bytes(d.j), 4)); g.setAttribute('sW', new THREE.BufferAttribute(bytes(d.w), 4, true)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(d.i).buffer), 1))
   const map = new THREE.DataTexture(new Uint16Array(bytes(d.m).buffer), d.bones * 3, d.rows, THREE.RGBAFormat, THREE.HalfFloatType); map.needsUpdate = true
   const m = white({ moving: true, vert: 'attribute vec4 sI, sW; attribute float iF; uniform sampler2D boneMap; mat4 sk;' + SKIN, begin: 'transformed = (sk * vec4(position, 1.)).xyz;', front: 'rough = .72;' })
-  const compile = m.onBeforeCompile
+  const compile = m.onBeforeCompile as (s: THREE.WebGLProgramParametersWithUniforms) => void
   m.onBeforeCompile = (s) => {
     compile(s); s.uniforms.boneMap = { value: map }
     s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', 'sk = bone(sI.x) * sW.x + bone(sI.y) * sW.y + bone(sI.z) * sW.z + bone(sI.w) * sW.w;\n vec3 objectNormal = mat3(sk) * normal;').replace('normal / (vS * vS)', 'objectNormal / (vS * vS)')
@@ -95,18 +103,18 @@ function rig(name, paint) {
   return out
 }
 // count copies of one person. Set each one's matrix and call play() for it.
-export function crowd(name, count, paint = {}) {
+export function crowd(name: string, count: number, paint: Paint = {}) {
   const r = rig(name, paint), g = new THREE.BufferGeometry(), iF = new THREE.InstancedBufferAttribute(new Float32Array(count), 1)
-  for (const k in r.g.attributes) g.setAttribute(k, r.g.attributes[k])
-  g.setIndex(r.g.index); g.setAttribute('iF', iF)
-  const mesh = new THREE.InstancedMesh(g, r.m, count)
+  for (const k in r!.g.attributes) g.setAttribute(k, r!.g.attributes[k])
+  g.setIndex(r!.g.index); g.setAttribute('iF', iF)
+  const mesh = new THREE.InstancedMesh(g, r!.m, count) as unknown as Person // play() is added below
   mesh.frustumCulled = false; mesh.receiveShadow = true
-  mesh.play = (i, clip, t) => { const [from, frames] = r.clips[clip]; iF.array[i] = from + (((Math.floor(t * FPS) % frames) + frames) % frames); iF.needsUpdate = true }
+  mesh.play = (i: number, clip: string, t: number) => { const [from, frames] = r!.clips[clip]; iF.array[i] = from + (((Math.floor(t * FPS) % frames) + frames) % frames); iF.needsUpdate = true }
   return mesh
 }
 
 // The same window from far away: just its glass, two triangles. The wall behind it is the building's own block.
-export function far(near) {
+export function far(near: THREE.BufferGeometry) {
   const p = near.attributes.position, mk = near.attributes.mk, box = new THREE.Box3(), v = new THREE.Vector3()
   for (let i = 0; i < p.count; i++) if (mk.getX(i) > 4.5) box.expandByPoint(v.fromBufferAttribute(p, i))
   if (box.isEmpty()) return null

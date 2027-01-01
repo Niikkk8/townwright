@@ -4,12 +4,21 @@ import * as THREE from 'three'
 import { colourLine } from './syntax.ts'
 
 import { COLS, ROWS } from './metrics.ts'
+import type { Lang } from './syntax.ts'
+import type { PageRow } from './types.ts'
 const GRID = 16, CW = 64, CH = 128, SLOTS = 256, FIRST = 32, ASCII = 95, CUT = 95, UNKNOWN = 96
 const ACROSS = 37, TEXW = ACROSS * COLS // under 4096
-export const hex = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255]
+export const hex = (h: number): [r: number, g: number, b: number] => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255]
 
 export class Atlas {
-  constructor(font) {
+  font: string
+  map: Map<string, number>
+  canvas: HTMLCanvasElement
+  ctx: CanvasRenderingContext2D | null
+  cover: Uint8Array
+  next: number
+  texture: THREE.CanvasTexture
+  constructor(font: string) {
     const c = (this.canvas = document.createElement('canvas'))
     c.width = GRID * CW; c.height = GRID * CH
     this.ctx = c.getContext('2d', { willReadFrequently: true })
@@ -21,20 +30,20 @@ export class Atlas {
     this.texture.minFilter = THREE.LinearMipmapLinearFilter
     this.texture.anisotropy = 8
   }
-  draw(slot, ch) {
+  draw(slot: number, ch: string) {
     const x = (slot % GRID) * CW, y = Math.floor(slot / GRID) * CH, g = this.ctx
-    g.save(); g.beginPath(); g.rect(x, y, CW, CH); g.clip()
-    g.fillStyle = '#fff'; g.font = `600 100px ${this.font}`
-    const w = g.measureText(ch).width || CW
-    g.translate(x + CW / 2, y + 96); g.scale(Math.min(1.05, (CW - 2) / w), 1); g.fillText(ch, -w / 2, 0); g.restore()
-    const px = g.getImageData(x, y, CW, CH).data
+    g!.save(); g!.beginPath(); g!.rect(x, y, CW, CH); g!.clip()
+    g!.fillStyle = '#fff'; g!.font = `600 100px ${this.font}`
+    const w = g!.measureText(ch).width || CW
+    g!.translate(x + CW / 2, y + 96); g!.scale(Math.min(1.05, (CW - 2) / w), 1); g!.fillText(ch, -w / 2, 0); g!.restore()
+    const px = g!.getImageData(x, y, CW, CH).data
     let sum = 0
     for (let i = 3; i < px.length; i += 4) sum += px[i]
     this.cover[slot] = Math.round(sum / (CW * CH))
   }
-  slot(ch) {
+  slot(ch: string) {
     const c = ch.codePointAt(0)
-    if (c >= FIRST && c < FIRST + ASCII) return c - FIRST
+    if (c! >= FIRST && c! < FIRST + ASCII) return c! - FIRST
     let s = this.map.get(ch)
     if (s === undefined) {
       if (this.next >= SLOTS) return UNKNOWN
@@ -118,8 +127,32 @@ void main(){
   o = vec4(mix(col, fog, smoothstep(fogAt.x, fogAt.y, vDist) * .8), 1.);
 }`
 
+/** One GPU upload of cells: three keeps the handle and the version it last sent on its own record of the texture. */
+type Sent = { __webglTexture?: WebGLTexture; __version?: number }
+type TextUniforms = {
+  cells: { value: THREE.DataTexture | null }
+  atlas: { value: THREE.Texture }
+  now: { value: number }
+  strokes: { value: THREE.Vector4[] } // a colour, and when the stroke began
+  inks: { value: THREE.Vector3[] }
+  fog: { value: THREE.Vector3 }
+  fogAt: { value: THREE.Vector2 }
+}
 export class Pages {
-  constructor(renderer, count) {
+  renderer: THREE.WebGLRenderer
+  free!: number[]
+  atlas: Atlas
+  uniforms: TextUniforms
+  material: THREE.ShaderMaterial
+  object: THREE.Group
+  dirty: Set<number>
+  strip: Uint8Array
+  used!: number
+  data!: Uint8Array | null
+  cap!: number
+  texture?: THREE.DataTexture
+  mesh!: THREE.InstancedMesh
+  constructor(renderer: THREE.WebGLRenderer, count: number) {
     this.renderer = renderer
     this.atlas = new Atlas('"JetBrains Mono", Consolas, Menlo, monospace')
     this.uniforms = {
@@ -134,8 +167,8 @@ export class Pages {
     this.strip = new Uint8Array(COLS * ROWS * 4)
     this.reset(count)
   }
-  reset(count) { this.free = []; this.used = 0; this.data = null; this.grow(count) }
-  grow(min) {
+  reset(count: number) { this.free = []; this.used = 0; this.data = null; this.grow(count) }
+  grow(min: number) {
     const max = this.renderer.capabilities.maxTextureSize, down = Math.min(Math.floor(max / ROWS), Math.ceil((min * 1.2 + 60) / ACROSS))
     const cap = down * ACROSS
     if (this.data && cap <= this.cap) return false
@@ -146,7 +179,7 @@ export class Pages {
     this.texture = new THREE.DataTexture(data, TEXW, down * ROWS, THREE.RGBAIntegerFormat, THREE.UnsignedByteType)
     this.texture.internalFormat = 'RGBA8UI'; this.texture.needsUpdate = true
     this.uniforms.cells.value = this.texture
-    const old = this.mesh, g = new THREE.PlaneGeometry(1, 1), attr = (n, k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * k), k); if (old && this.used) a.array.set(old.geometry.attributes[n].array); g.setAttribute(n, a) }
+    const old = this.mesh, g = new THREE.PlaneGeometry(1, 1), attr = (n: string, k: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * k), k); if (old && this.used) a.array.set(old.geometry.attributes[n].array); g.setAttribute(n, a) }
     attr('iAt', 2); attr('iRows', 1); attr('iWall', 3); attr('iLit', 1)
     this.mesh = new THREE.InstancedMesh(g, this.material, cap)
     if (old) { if (this.used) this.mesh.instanceMatrix.array.set(old.instanceMatrix.array); this.object.remove(old); old.geometry.dispose(); old.dispose() }
@@ -160,8 +193,8 @@ export class Pages {
     this.mesh.count = this.used + 1
     return this.used++
   }
-  give(s) { if (s < 0) return; this.mesh.setMatrixAt(s, ZERO); this.mesh.instanceMatrix.needsUpdate = true; this.free.push(s) }
-  place(s, m, rows, wall, lit) {
+  give(s: number) { if (s < 0) return; this.mesh.setMatrixAt(s, ZERO); this.mesh.instanceMatrix.needsUpdate = true; this.free.push(s) }
+  place(s: number, m: THREE.Matrix4, rows: number, wall: number, lit: number) {
     if (s < 0) return
     const a = this.mesh.geometry.attributes
     this.mesh.setMatrixAt(s, m); this.mesh.instanceMatrix.needsUpdate = true
@@ -169,48 +202,48 @@ export class Pages {
     for (const k in a) if (k[0] === 'i' && k !== 'index') a[k].needsUpdate = true
   }
   // rows: [{ s, st, shown, wipe }]; writes lines from..from+ROWS into the slot
-  write(slot, rows, from) {
+  write(slot: number, rows: PageRow[], from: number) {
     if (slot < 0) return
     const x0 = (slot % ACROSS) * COLS, y0 = Math.floor(slot / ACROSS) * ROWS, d = this.data, cover = this.atlas.cover
     for (let r = 0; r < ROWS; r++) {
       let o = ((y0 + r) * TEXW + x0) * 4
-      d.fill(0, o, o + COLS * 4)
+      d!.fill(0, o, o + COLS * 4)
       const row = rows[from + r]
       if (!row) continue
-      const shown = row.shown ?? 1e9, line = row.s, cols = row.col, st = row.st | 0
+      const shown = row.shown ?? 1e9, line = row.s, cols = row.col, st = row.st! | 0
       let col = 0, i = 0, ink = false
       for (const ch of line) {
         if (col >= shown) break
-        if (col === COLS) { d[o - 4] = CUT; d[o - 1] = cover[CUT]; break }
+        if (col === COLS) { d![o - 4] = CUT; d![o - 1] = cover[CUT]; break }
         const g = this.atlas.slot(ch)
         if (g) ink = true
-        d[o] = g; d[o + 1] = cols[i]; d[o + 3] = cover[g]
-        if (st && ink) d[o + 2] = st
+        d![o] = g; d![o + 1] = cols![i]; d![o + 3] = cover[g]
+        if (st && ink) d![o + 2] = st
         o += 4; col++; i += ch.length
       }
       // the roller runs two cells ahead of the brush, and an empty new line still gets a dab
-      if (st) for (let k = 0; k < 2 && col < COLS; k++, col++, o += 4) if (ink || !line.trim()) d[o + 2] = st
-      if (row.wipe) for (let k = 0, q = ((y0 + r) * TEXW + x0) * 4; k < Math.min(COLS, row.wipe); k++, q += 4) { d[q] = 0; d[q + 2] = row.wipeSt }
+      if (st) for (let k = 0; k < 2 && col < COLS; k++, col++, o += 4) if (ink || !line.trim()) d![o + 2] = st
+      if (row.wipe) for (let k = 0, q = ((y0 + r) * TEXW + x0) * 4; k < Math.min(COLS, row.wipe); k++, q += 4) { d![q] = 0; d![q + 2] = row.wipeSt! }
     }
     this.dirty.add(slot)
   }
   flush() {
-    const tex = this.renderer.properties.get(this.texture).__webglTexture
-    if (!this.dirty.size || !tex || this.texture.version !== this.renderer.properties.get(this.texture).__version) return // first upload takes everything
-    if (this.dirty.size > 300) { this.texture.needsUpdate = true; this.dirty.clear(); return }
-    const gl = this.renderer.getContext(), st = this.renderer.state
+    const tex = (this.renderer.properties.get(this.texture) as Sent).__webglTexture
+    if (!this.dirty.size || !tex || this.texture!.version !== (this.renderer.properties.get(this.texture) as Sent).__version) return // first upload takes everything
+    if (this.dirty.size > 300) { this.texture!.needsUpdate = true; this.dirty.clear(); return }
+    const gl = this.renderer.getContext() as WebGL2RenderingContext, st = this.renderer.state
     st.activeTexture(gl.TEXTURE0); st.bindTexture(gl.TEXTURE_2D, tex)
     st.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); st.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); st.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
     for (const s of this.dirty) {
       const x = (s % ACROSS) * COLS, y = Math.floor(s / ACROSS) * ROWS
-      for (let r = 0; r < ROWS; r++) { const o = ((y + r) * TEXW + x) * 4; this.strip.set(this.data.subarray(o, o + COLS * 4), r * COLS * 4) }
+      for (let r = 0; r < ROWS; r++) { const o = ((y + r) * TEXW + x) * 4; this.strip.set(this.data!.subarray(o, o + COLS * 4), r * COLS * 4) }
       gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, COLS, ROWS, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, this.strip)
     }
     this.dirty.clear()
   }
 }
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0)
-export const colourRow = (row, inBlock, lang) => {
+export const colourRow = (row: PageRow, inBlock: boolean, lang: Lang) => {
   if (row.col && row.inb === inBlock) return row.outb
   const { colours, inBlock: b } = colourLine(row.s, inBlock, lang)
   row.col = colours; row.inb = inBlock

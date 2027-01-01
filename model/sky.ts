@@ -22,11 +22,19 @@ void main(){
   gl_FragColor = vec4(c, 1.);
 }`
 
+type SkyUniforms = Record<'zen' | 'hor' | 'low' | 'sunC', { value: THREE.Color }> & Record<'night' | 'now' | 'disc', { value: number }> & { dir: { value: THREE.Vector3 }; nz: { value: THREE.Texture } }
 export class Sky {
-  constructor(renderer, scene, nz, now) {
+  r: THREE.WebGLRenderer
+  scene: THREE.Scene
+  dome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
+  around: THREE.Scene
+  pmrem: THREE.PMREMGenerator
+  env: THREE.WebGLRenderTarget | null
+  u: SkyUniforms
+  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, nz: THREE.Texture, now: { value: number }) {
     this.r = renderer; this.scene = scene
     this.u = { zen: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sunC: { value: new THREE.Color() }, dir: { value: new THREE.Vector3(0, 1, 0) }, night: { value: 0 }, now, disc: { value: 1 }, nz: { value: nz } }
-    const make = (uniforms) => new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({ uniforms, side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = p.xyww; }', fragmentShader: FRAG }))
+    const make = (uniforms: SkyUniforms) => new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({ uniforms, side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = p.xyww; }', fragmentShader: FRAG }))
     this.dome = make(this.u); this.dome.frustumCulled = false; this.dome.renderOrder = -1; this.dome.layers.set(1); scene.add(this.dome)
     this.around = new THREE.Scene(); this.around.add(make({ ...this.u, disc: { value: 0 } }))
     this.pmrem = new THREE.PMREMGenerator(renderer); this.env = null

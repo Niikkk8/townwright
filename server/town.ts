@@ -1,5 +1,6 @@
 // The truth about one repo: what may be shown, what changed, who did it. Emits small messages; never raw payloads.
 import { closeSync, openSync, realpathSync, statSync, watch } from 'node:fs'
+import type { FSWatcher } from 'node:fs'
 import { execFile, execFileSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { lstat, readFile, stat } from 'node:fs/promises'
@@ -7,11 +8,21 @@ import path from 'node:path'
 import { GIT, cleanEvent, isDenied, listFiles, nfc, readSafe, safeRel } from './deny.ts'
 import { diffLines } from './diff.ts'
 import { Folders } from './watch.ts'
+import type { Agent, AgentState, LiveMessage, TownMessage } from '../types/protocol.ts'
+import type { CleanEvent, HookPayload } from '../types/hooks.ts'
+
+/** 'recursive' where the system can do it, 'folders' on Linux, 'poll' when watching fails */
+export type HowToWatch = 'recursive' | 'folders' | 'poll'
+interface Claim { id: string; at: number }
+interface Shell { open: Set<string | null>; closed: Set<string | null>; at: number }
+type Timer = ReturnType<typeof setTimeout>
+/** An agent here also remembers when it finished. The field is hidden, so it never goes out with the message. */
+type Known = Agent & { readonly doneAt?: number }
 
 const SKIP = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock|Cargo\.lock|poetry\.lock|composer\.lock|go\.sum)$|\.(min\.(js|css)|map|svg)$/
-const EDIT = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
-const LOOK = new Set(['Read', 'Grep', 'Glob'])
-const SHELL = new Set(['Bash', 'PowerShell'])
+const EDIT = new Set<string | null>(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+const LOOK = new Set<string | null>(['Read', 'Grep', 'Glob'])
+const SHELL = new Set<string | null>(['Bash', 'PowerShell'])
 const CLAIM_MS = 6000 // how long "this agent is writing that file" stays true
 const WAIT_MS = 1500 // hooks can arrive 0.8 s after the write (measured, Windows, three agents); wait before guessing
 const ALONE_MS = 150 // no agents about: it was you
@@ -21,17 +32,17 @@ const POLL_MS = 2000 // only when the system will not watch files for us
 const BULK = 25 // more files than this at once is a branch switch or a formatter, not an agent
 
 // /tmp on macOS and 8.3 names on Windows are other spellings of the same folder. The file itself may not exist yet.
-const real = (f) => { try { return path.join(realpathSync.native(path.dirname(f)), path.basename(f)) } catch { return f } }
+const real = (f: string) => { try { return path.join(realpathSync.native(path.dirname(f)), path.basename(f)) } catch { return f } }
 
 // When each file arrived, in seconds, from git's history; renames keep the older date. Files not committed yet have none.
-function bornDates(root) {
-  const born = new Map()
+function bornDates(root: string) {
+  const born = new Map<string, number>()
   try {
     const out = execFileSync('git', [...GIT(root), '-c', 'log.showSignature=false', 'log', '--reverse', '--no-merges', '-M', '--diff-filter=AR', '--name-status', '-z', '--format=%x01%at'], { encoding: 'utf8', maxBuffer: 64e6, timeout: 8000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
     let t = 0
     const parts = out.split('\0')
     for (let i = 0; i < parts.length; i++) {
-      const s = parts[i].replace(/^\n+/, '')
+      const s = parts[i]!.replace(/^\n+/, '')
       if (s[0] === '\x01') { const [at, ...rest] = s.slice(1).split('\n'); t = Number(at); if (rest.join('')) parts.splice(i + 1, 0, rest.join('\n')); continue }
       if (s[0] === 'A') born.set(nfc(parts[++i] ?? ''), t)
       else if (s[0] === 'R') { const from = nfc(parts[++i] ?? ''), to = nfc(parts[++i] ?? ''); born.set(to, born.get(from) ?? t) }
@@ -40,8 +51,32 @@ function bornDates(root) {
   return born
 }
 
-export class Town extends EventEmitter {
-  constructor(root, { hide = null } = {}) { // hide: absolute path of our own recording
+export class Town extends EventEmitter<{ message: [LiveMessage]; trouble: [string] }> {
+  root: string
+  name: string
+  files: Map<string, string[]>
+  agents: Map<string, Known>
+  claims: Map<string, Claim>
+  asked: Map<string, { tool: string | null; at: number }>
+  shells: Map<string, Shell>
+  ignored: Map<string, boolean>
+  dirty: Set<string>
+  waiting: Map<string, Timer>
+  left: Map<string, number>
+  inside: Map<string, boolean>
+  hide: string | null
+  hidden!: number // files left out; set by load()
+  scanned!: number
+  born?: Map<string, number>
+  start?: string // the line that starts Claude Code with our hooks
+  watcher?: FSWatcher | Folders | null
+  polling?: boolean
+  poller?: Timer
+  timer?: Timer
+  since?: number | null // when the oldest change that is still waiting came in
+  busy?: boolean
+  closed?: boolean
+  constructor(root: string, { hide = null }: { hide?: string | null } = {}) { // hide: absolute path of our own recording
     super()
     this.root = path.resolve(root)
     this.name = path.basename(this.root)
@@ -57,15 +92,15 @@ export class Town extends EventEmitter {
     this.inside = new Map() // cwd -> is it in this repo
     this.hide = hide && nfc(path.relative(real(this.root), real(path.resolve(hide))).split(path.sep).join('/'))
   }
-  skip(rel) { return isDenied(rel) || SKIP.test(rel) || rel === this.hide }
+  skip(rel: string) { return isDenied(rel) || SKIP.test(rel) || rel === this.hide }
   // The first read of a big repo is slow when it is one file at a time: 35 s for 2,500 files, measured on a laptop. So read many at once.
   async load() {
-    const list = listFiles(this.root).filter((f) => !this.skip(f)), ready = new Map()
+    const list = listFiles(this.root).filter((f) => !this.skip(f)), ready = new Map<string, Buffer>()
     let i = 0
-    await Promise.all(Array.from({ length: 32 }, async () => { while (i < list.length) { const f = list[i++], full = path.join(this.root, f); try { if ((await lstat(full)).isFile() && (await stat(full)).size <= 1_000_000) ready.set(f, await readFile(full)) } catch {} } }))
+    await Promise.all(Array.from({ length: 32 }, async () => { while (i < list.length) { const f = list[i++]!, full = path.join(this.root, f); try { if ((await lstat(full)).isFile() && (await stat(full)).size <= 1_000_000) ready.set(f, await readFile(full)) } catch {} } }))
     return this.scan(ready)
   }
-  scan(ready = null) {
+  scan(ready: Map<string, Buffer> | null = null) {
     this.scanned = Date.now()
     this.files.clear()
     let hidden = 0
@@ -79,16 +114,16 @@ export class Town extends EventEmitter {
     this.born = bornDates(this.root)
     return this
   }
-  snapshot() {
+  snapshot(): TownMessage {
     return { type: 'town', v: 1, name: this.name, files: [...this.files].map(([p, lines]) => ({ path: p, lines, ...(this.born?.has(p) ? { born: this.born.get(p) } : {}) })), agents: [...this.agents.values()] }
   }
-  say(m) { this.emit('message', m) }
+  say(m: LiveMessage) { this.emit('message', m) }
 
   // ---- files
   // how: 'recursive' where the system can do it, 'folders' on Linux, 'poll' when watching fails
-  async watch(how = /^(win32|darwin)$/.test(process.platform) ? 'recursive' : 'folders') {
-    const tell = (rel, renamed) => (rel ? this.touch(nfc(String(rel).split(path.sep).join('/')), renamed) : this.relist('')) // no name: the system dropped events, so look at everything
-    const fail = (e) => {
+  async watch(how: HowToWatch = /^(win32|darwin)$/.test(process.platform) ? 'recursive' : 'folders') {
+    const tell = (rel: string | null, renamed?: boolean) => (rel ? this.touch(nfc(String(rel).split(path.sep).join('/')), renamed) : this.relist('')) // no name: the system dropped events, so look at everything
+    const fail = (e: NodeJS.ErrnoException) => {
       if (this.closed || this.polling) return
       this.watcher?.close(); this.watcher = null
       this.emit('trouble', `Cannot watch files (${e.code ?? e.message}), so changes are looked for every ${POLL_MS / 1000} seconds instead.${e.code === 'ENOSPC' ? ' Linux is out of file watches: raise fs.inotify.max_user_watches.' : ''}`)
@@ -101,7 +136,7 @@ export class Town extends EventEmitter {
       if (!this.polling && !this.closed) await this.sweep(this.scanned - 1000) // what changed while the watches were going up
       return
     }
-    try { this.watcher = watch(this.root, { recursive: true }, (kind, name) => tell(name, kind === 'rename')); this.watcher.on('error', fail) } catch (e) { fail(e) }
+    try { this.watcher = watch(this.root, { recursive: true }, (kind, name) => tell(name, kind === 'rename')); this.watcher.on('error', fail) } catch (e) { fail(e as Error) }
   }
   poll() {
     this.polling = true
@@ -110,8 +145,8 @@ export class Town extends EventEmitter {
     this.poller = setTimeout(go, POLL_MS)
   }
   // Everything git lists that is new, gone or written since then. False when git fails.
-  sweep(since) {
-    return new Promise((done) => execFile('git', [...GIT(this.root), 'ls-files', '-co', '--exclude-standard', '-z'], { windowsHide: true, maxBuffer: 64e6 }, (e, out) => {
+  sweep(since: number) {
+    return new Promise<boolean>((done) => execFile('git', [...GIT(this.root), 'ls-files', '-co', '--exclude-standard', '-z'], { windowsHide: true, maxBuffer: 64e6 }, (e, out) => {
       if (e || this.closed) return done(false)
       const now = new Set(out.split('\0').filter(Boolean).map(nfc))
       for (const f of now) {
@@ -122,8 +157,8 @@ export class Town extends EventEmitter {
     }))
   }
   close() { this.closed = true; this.watcher?.close(); clearTimeout(this.poller); clearTimeout(this.timer); for (const w of this.waiting.values()) clearTimeout(w) }
-  touch(rel, renamed = false) {
-    if (rel === '.gitignore' || rel.endsWith('/.gitignore')) { this.ignored.clear(); this.watcher?.add?.() } // a folder may just have become visible
+  touch(rel: string, renamed = false) {
+    if (rel === '.gitignore' || rel.endsWith('/.gitignore')) { this.ignored.clear(); (this.watcher as Partial<Folders> | null | undefined)?.add?.() } // a folder may just have become visible
     if (this.skip(rel) || this.ignored.get(rel)) return
     if (renamed && !this.files.has(rel)) { // a moved folder arrives as one name, not one per file
       let dir = null
@@ -138,7 +173,7 @@ export class Town extends EventEmitter {
     clearTimeout(this.timer)
     this.timer = setTimeout(() => this.flush(), Math.max(0, Math.min(70, this.since + 400 - Date.now())))
   }
-  relist(dir) {
+  relist(dir: string) {
     for (const f of this.files.keys()) if (!dir || f.startsWith(dir + '/')) this.dirty.add(f)
     execFile('git', [...GIT(this.root), 'ls-files', '-co', '--exclude-standard', '-z', '--', dir || '.'], { windowsHide: true, maxBuffer: 64e6 }, (e, out) => {
       if (!e) for (const f of out.split('\0').map(nfc)) if (f && !this.skip(f)) { this.ignored.set(f, false); this.dirty.add(f) }
@@ -159,7 +194,7 @@ export class Town extends EventEmitter {
           for (const f of ask.slice(0, 60)) { const one = await this.checkIgnored([f]); if (!one) bad.add(f); else this.ignored.set(f, one.has(f)) }
           for (const f of ask.slice(60)) this.dirty.add(f)
           if (ask.length > 60) this.soon()
-          all.splice(0, all.length, ...all.filter((f) => !bad.has(f) && !this.dirty.has(f)))
+          all.splice(0, all.length, ...all.filter((f) => !bad!.has(f) && !this.dirty.has(f)))
         } else for (const f of ask) this.ignored.set(f, bad.has(f))
       }
       const ok = all.filter((f) => !this.ignored.get(f)), bulk = ok.length > BULK
@@ -167,39 +202,39 @@ export class Town extends EventEmitter {
     } finally { this.busy = false }
   }
   // One git process for the whole batch. Null when git fails.
-  checkIgnored(list) {
-    return new Promise((done) => {
+  checkIgnored(list: string[]) {
+    return new Promise<Set<string> | null>((done) => {
       const p = execFile('git', [...GIT(this.root), 'check-ignore', '--stdin', '-z'], { windowsHide: true, maxBuffer: 64e6 }, (e, out) => {
         if (e && e.code !== 1) return done(null)
         done(new Set(out.split('\0').filter(Boolean).map(nfc)))
       })
-      p.stdin.on('error', () => {})
-      p.stdin.end(list.join('\0') + '\0')
+      p.stdin!.on('error', () => {})
+      p.stdin!.end(list.join('\0') + '\0')
     })
   }
-  settle(rel, bulk) {
+  settle(rel: string, bulk: boolean) {
     const who = this.claimed(rel)
     if (who || bulk) return this.publish(rel, who, bulk)
     if (this.waiting.has(rel)) return
     const guess = this.inShell() // who had a shell open when it changed; only used if no Edit hook turns up
     this.waiting.set(rel, setTimeout(() => { this.waiting.delete(rel); this.publish(rel, this.claimed(rel) ?? guess ?? this.inShell(), false) }, this.agents.size ? WAIT_MS : ALONE_MS))
   }
-  claimed(rel) {
+  claimed(rel: string) {
     const c = this.claims.get(rel)
     return c && Date.now() - c.at < CLAIM_MS ? c.id : null
   }
   inShell() {
     const open = [...this.shells].filter(([, s]) => s.open.size > 0 || Date.now() - s.at < 700)
-    return open.length === 1 ? open[0][0] : null // two shells at once: do not guess
+    return open.length === 1 ? open[0]![0] : null // two shells at once: do not guess
   }
-  publish(rel, by, bulk = false, tries = 0) {
+  publish(rel: string, by: string | null, bulk = false, tries = 0) {
     if (this.skip(rel)) return
     clearTimeout(this.waiting.get(rel)); this.waiting.delete(rel)
     const old = this.files.get(rel)
     let r = readSafe(this.root, rel, { listed: true })
     if (!r) {
       // an editor or a virus scanner can hold the file for a moment: that is not a deleted file
-      try { closeSync(openSync(path.join(this.root, rel), 'r')); r = readSafe(this.root, rel, { listed: true }) } catch (e) { if (/EBUSY|EPERM|EACCES/.test(e.code) && tries < 12) { this.waiting.set(rel, setTimeout(() => this.publish(rel, by, bulk, tries + 1), 250)); return } }
+      try { closeSync(openSync(path.join(this.root, rel), 'r')); r = readSafe(this.root, rel, { listed: true }) } catch (e) { if (/EBUSY|EPERM|EACCES/.test((e as NodeJS.ErrnoException).code!) && tries < 12) { this.waiting.set(rel, setTimeout(() => this.publish(rel, by, bulk, tries + 1), 250)); return } }
     }
     if (!r) {
       if (old && this.files.delete(rel)) this.say({ type: 'gone', path: rel, by })
@@ -217,10 +252,10 @@ export class Town extends EventEmitter {
   }
 
   // ---- agents. Input is a raw hook payload; only cleanEvent() output is used after the first line.
-  hook(payload) {
+  hook(payload: HookPayload | null) {
     const e = cleanEvent(this.root, payload)
     if (!e || !e.session) return false
-    if (!e.path && !this.here(payload.cwd)) return false // a session in some other repo
+    if (!e.path && !this.here(payload!.cwd)) return false // a session in some other repo
     const main = e.session.slice(0, 8), id = e.agent ? `${main}/${e.agent}` : main
     if (/^(SessionStart|SubagentStart|UserPromptSubmit)$/.test(e.event)) this.left.delete(id)
     const over = this.left.has(id) || Date.now() - (this.agents.get(id)?.doneAt ?? 0) < LATE_MS // a straggler: use its edit, not its state
@@ -241,7 +276,7 @@ export class Town extends EventEmitter {
     if (ask) { this.asked.delete(id); if (!pre && this.agents.get(id)?.state === 'wait') this.set(id, e, 'think', null) } // answered
     if (over) { if (!pre && EDIT.has(e.tool) && e.path) { this.ignored.set(e.path, false); this.publish(e.path, id) } return true }
     // Hooks are separate processes, so a Post can overtake its Pre, and a refused command never gets a Post at all.
-    const s = this.shells.get(id) ?? { open: new Set(), closed: new Set(), at: 0 }
+    const s: Shell = this.shells.get(id) ?? { open: new Set(), closed: new Set(), at: 0 }
     this.shells.set(id, s)
     if (pre && !SHELL.has(e.tool)) s.open.clear() // it moved on, so whatever was open is over
     if (EDIT.has(e.tool)) {
@@ -258,15 +293,15 @@ export class Town extends EventEmitter {
     } else if (pre) this.set(id, e, LOOK.has(e.tool) ? 'read' : 'think', LOOK.has(e.tool) ? e.path : null)
     return true
   }
-  set(id, e, state, at) {
-    const old = this.agents.get(id), a = { id, kind: e.agentType ?? old?.kind ?? 'main', state, path: at && this.files.has(at) ? at : null }
+  set(id: string, e: CleanEvent, state: AgentState, at: string | null) {
+    const old = this.agents.get(id), a: Agent = { id, kind: e.agentType ?? old?.kind ?? 'main', state, path: at && this.files.has(at) ? at : null }
     // a new file has no wall yet, so say where it will be
     if (at && !a.path && safeRel(this.root, at)) a.soon = at
     if (old && old.state === a.state && old.path === a.path && !a.soon) return
     this.agents.set(id, a)
     this.say({ type: 'agent', ...a })
   }
-  here(cwd) {
+  here(cwd: unknown) {
     if (typeof cwd !== 'string' || !cwd || /^[\\/]{2}/.test(cwd)) return false
     if (!this.inside.has(cwd)) {
       let ok = false
@@ -275,7 +310,7 @@ export class Town extends EventEmitter {
     }
     return this.inside.get(cwd)
   }
-  leave(id) {
+  leave(id: string) {
     this.left.set(id, Date.now())
     this.shells.delete(id)
     if (this.agents.delete(id)) this.say({ type: 'leave', id })

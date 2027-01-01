@@ -1,8 +1,25 @@
 // Your repo as a paper city: a building to cut out and fold for each big file, its own code on the walls, and a plan to stand them on.
 import { blocks } from '../stage/blocks.ts'
 import { Pdf, wide } from './pdf.ts'
+import type { Spot, Stroke } from './pdf.ts'
 
-export const SHEETS = { a4: [210, 297], letter: [215.9, 279.4] }
+/** One building to cut out: the file, its walls in millimetres, and where it ended up. */
+export interface PaperBuilding {
+  path: string
+  lines: string[]
+  w: number
+  d: number
+  h: number
+  rows: number // lines of code on one wall
+  name: string
+  folder: string
+  roof: string
+  starts: Map<number, string> // first lines of functions
+  sheet?: number
+  at?: Spot
+}
+
+export const SHEETS: Record<string, [w: number, h: number]> & { a4: [w: number, h: number] } = { a4: [210, 297], letter: [215.9, 279.4] }
 const INK = '#243648', SOFT = '#7b8898', FOLD = '#8a97a6', PAPER = '#faf6ea', SHADE = '#efe8d6'
 const ROOFS = ['#c8694c', '#5f9e86', '#d9ae4d', '#6c8fc4', '#9a7fb8', '#b98a63', '#8aa04e', '#c77b98']
 const TEST = /(\.(test|spec)\.|(^|\/)(tests?|__tests__)\/)/, CODE = /\.([cm]?[jt]sx?|py|rb|go|rs|java|kt|swift|c|cc|cpp|h|hpp|cs|php|vue|svelte|astro|css|scss|html|sql|sh|lua|dart|ex|exs|scala|zig)$/
@@ -10,9 +27,9 @@ const GLUE = 9, LIP = 7, ROW = 1.55, SIZE = 1.36, HEAD = 9 // mm
 const EM = 0.6 // a Courier letter is this wide
 
 // the buildings: which files, how big, what is on each wall
-export function city(files, most = 12) {
+export function city(files: Map<string, string[]>, most = 12): PaperBuilding[] {
   const all = [...files].filter(([p, l]) => l.length >= 8).map(([path, lines]) => ({ path, lines }))
-  const rank = (f) => (CODE.test(f.path) ? 0 : 2) + (TEST.test(f.path) ? 1 : 0) // the program first, then its tests, then its papers
+  const rank = (f: { path: string }) => (CODE.test(f.path) ? 0 : 2) + (TEST.test(f.path) ? 1 : 0) // the program first, then its tests, then its papers
   const picked = all.sort((a, b) => rank(a) - rank(b) || b.lines.length - a.lines.length || a.path.localeCompare(b.path)).slice(0, most)
   const folders = [...new Set(picked.map((f) => f.path.split('/').slice(0, -1).join('/')))].sort()
   return picked.sort((a, b) => a.path.localeCompare(b.path)).map((f) => {
@@ -22,12 +39,12 @@ export function city(files, most = 12) {
     return { ...f, w, d, h, rows, name: f.path.slice(at + 1), folder: at < 0 ? '' : f.path.slice(0, at), roof: ROOFS[folders.indexOf(at < 0 ? '' : f.path.slice(0, at)) % ROOFS.length], starts: new Map(blocks(f.path, f.lines).filter((b) => b.kind !== 'imports').map((b) => [b.from, b.name])) }
   })
 }
-const across = (b) => LIP + 2 * b.w + 2 * b.d + GLUE, down = (b) => LIP + b.d + b.h
-const fit = (s, size, room) => Math.min(size, room / wide(s))
+const across = (b: PaperBuilding) => LIP + 2 * b.w + 2 * b.d + GLUE, down = (b: PaperBuilding) => LIP + b.d + b.h
+const fit = (s: string, size: number, room: number) => Math.min(size, room / wide(s))
 
 // one building, flat. x, y: its top left corner, lips included
-function net(pdf, b, x, y) {
-  const x0 = x + LIP, roof = y + LIP, top = roof + b.d, foot = top + b.h, cut = { line: INK, pen: 0.25 }, tab = { fill: '#ffffff', line: INK, pen: 0.25 }
+function net(pdf: Pdf, b: PaperBuilding, x: number, y: number) {
+  const x0 = x + LIP, roof = y + LIP, top = roof + b.d, foot = top + b.h, cut: Stroke = { line: INK, pen: 0.25 }, tab: Stroke = { fill: '#ffffff', line: INK, pen: 0.25 }
   const walls = [b.w, b.d, b.w, b.d]
   // tabs first, so that the walls lie over their edges
   pdf.poly([[x0, roof], [x, roof + 4], [x, top - 4], [x0, top]], tab).poly([[x0 + b.w, roof], [x0 + b.w + LIP, roof + 4], [x0 + b.w + LIP, top - 4], [x0 + b.w, top]], tab).poly([[x0, roof], [x0 + 4, y], [x0 + b.w - 4, y], [x0 + b.w, roof]], tab)
@@ -46,7 +63,7 @@ function net(pdf, b, x, y) {
     for (let r = 0; r < b.rows && line < b.lines.length; r++, line++) {
       const yy = top + HEAD + (r + 1) * ROW, start = b.starts.has(line)
       if (start && r) pdf.line([left, yy - ROW * 0.82], [left + w, yy - ROW * 0.82], { line: FOLD, pen: 0.14 }) // a floor for each function
-      const t = b.lines[line].replaceAll('\t', '  ').trimEnd()
+      const t = b.lines[line]!.replaceAll('\t', '  ').trimEnd()
       if (!t) continue
       pdf.text(String(line + 1).padStart(4), left + 1.6, yy, SIZE, { font: 'mono', colour: '#a3adb8' })
       pdf.text(t.length > cols ? t.slice(0, cols - 1) + '\u00bb' : t, left + 6.2, yy, SIZE, { font: start ? 'bold' : 'mono', colour: /^\s*(\/\/|#|\/?\*)/.test(t) ? SOFT : INK })
@@ -55,13 +72,13 @@ function net(pdf, b, x, y) {
     left += w
   })
   // folds are dashed, over the solid edges
-  const fold = { line: '#ffffff', pen: 0.32 }, dash = { line: FOLD, pen: 0.25, dash: [1.6, 1.1] }
-  const folds = [[[x0, top], [x0 + b.w, top]], [[x0, roof], [x0 + b.w, roof]], [[x0, roof], [x0, top]], [[x0 + b.w, roof], [x0 + b.w, top]]]
+  const fold: Stroke = { line: '#ffffff', pen: 0.32 }, dash: Stroke = { line: FOLD, pen: 0.25, dash: [1.6, 1.1] }
+  const folds: [Spot, Spot][] = [[[x0, top], [x0 + b.w, top]], [[x0, roof], [x0 + b.w, roof]], [[x0, roof], [x0, top]], [[x0 + b.w, roof], [x0 + b.w, top]]]
   let v = x0; for (const w of walls) { v += w; folds.push([[v, top], [v, foot]]) }
   for (const [a, c] of folds) pdf.line(a, c, fold).line(a, c, dash)
 }
 
-export function paperCity(name, files, { sheet = 'a4', most = 12 } = {}) {
+export function paperCity(name: string, files: Map<string, string[]>, { sheet = 'a4', most = 12 }: { sheet?: string; most?: number } = {}) {
   const size = SHEETS[sheet] ?? SHEETS.a4, list = city(files, most), pdf = new Pdf(size), [W, H] = size, day = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
   if (!list.length) throw new Error('No file here is long enough to build. It takes eight lines.')
   // the plan: where each one stands

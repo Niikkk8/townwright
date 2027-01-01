@@ -31,6 +31,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci
+      - run: npm run typecheck
       - run: npm test
       # npm pack, install in an empty folder, run it on a small repo
       - run: npm run smoke

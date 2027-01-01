@@ -1,38 +1,53 @@
 // Code on a canvas. Text is never lit or tone mapped, so it keeps the colours written here.
 import { colourLine, langOf } from '../web/syntax.ts'
 import { LOOK } from './look.ts'
+import type { Building } from './types.ts'
+import type { Sheet } from './look.ts'
 
 export const COLS = 80 // characters across an opened floor
 export const WIN = 40 // most lines it shows at once
 export const PPU = 320 // canvas pixels for one world unit
 export const WIDE = 4, LINE = 0.084, HEAD = 0.34, FOOT = 0.14 // sizes of an opened floor, in world units
-export const heightOf = (lines) => HEAD + FOOT + Math.max(4, Math.min(WIN, lines)) * LINE
+export const heightOf = (lines: number) => HEAD + FOOT + Math.max(4, Math.min(WIN, lines)) * LINE
 
 //          text       comment    string     keyword    number     call       type
 export const INK = LOOK.ink
-const PAGE = LOOK.sheet ?? LOOK // what an opened floor is made of
+const PAGE: Sheet = LOOK.sheet ?? LOOK // what an opened floor is made of
 const GUTTER = 0.3 * PPU, EDGE = LOOK.draft ? 5 : 0 // the ruled border is left alone
 
-export function states(file) { // whether each line starts inside a block comment
+/** A file, as far as its text goes. */
+export type Source = Pick<Building, 'path' | 'lines' | 'states'>
+export function states(file: Source) { // whether each line starts inside a block comment
   if (file.states) return file.states
-  const lang = langOf(file.path), out = []
+  const lang = langOf(file.path), out: boolean[] = []
   let inside = false
   for (const l of file.lines) { out.push(inside); inside = colourLine(l, inside, lang).inBlock }
   return (file.states = out)
 }
-const runs = (file, i, text) => { // [from, to, colour] across one line
-  const { colours } = colourLine(text, states(file)[i] ?? false, langOf(file.path), true), out = []
+const runs = (file: Source, i: number, text: string) => { // [from, to, colour] across one line
+  const { colours } = colourLine(text, states(file)[i] ?? false, langOf(file.path), true), out: [from: number, to: number, colour: number][] = []
   for (let a = 0, b = 1; b <= text.length; b++) if (b === text.length || colours[b] !== colours[a]) { out.push([a, b, colours[a]]); a = b }
   return out
 }
-const tidy = (s) => s.replaceAll('\t', '  ')
-export function fontFor(g, cw) {
+const tidy = (s: string) => s.replaceAll('\t', '  ')
+export function fontFor(g: CanvasRenderingContext2D, cw: number) {
   g.font = '600 10px "JetBrains Mono", Consolas, monospace'
   return `600 ${(cw / (g.measureText('0').width / 10)).toFixed(2)}px "JetBrains Mono", Consolas, monospace`
 }
 
+export interface CodeLine {
+  x: number
+  mid: number
+  cw: number // the width of one character
+  cols: number
+  gutter: number
+  shown?: number // characters typed so far
+  number?: string
+  ink?: string[]
+  rest?: string
+}
 // one line of code, its number in the gutter to the left. Returns how many characters were drawn.
-export function code(g, file, i, { x, mid, cw, cols, gutter, shown = 1e9, number = LOOK.number, ink = INK, rest = LOOK.number }) {
+export function code(g: CanvasRenderingContext2D, file: Source, i: number, { x, mid, cw, cols, gutter, shown = 1e9, number = LOOK.number, ink = INK, rest = LOOK.number }: CodeLine) {
   if (i >= file.lines.length) return 0
   g.textAlign = 'right'; g.fillStyle = number; g.fillText(String(i + 1), x - gutter, mid)
   g.textAlign = 'left'
@@ -45,10 +60,20 @@ export function code(g, file, i, { x, mid, cw, cols, gutter, shown = 1e9, number
   return n
 }
 
-// The opened floor. view: { title, note, top, rows, shown(i), mark(i), gone, cursor }
+export interface View {
+  title: string
+  note: string
+  top: number // the first line in the window
+  rows: number
+  shown(i: number): number // characters typed so far
+  mark(i: number): number // how fresh a line is, 1 to 0
+  gone?: number // lines were cut out above this one
+  cursor?: number
+}
+// The opened floor.
 // rows: [first, last] to repaint just those, leaving the rest of the page as it was
-export function sharp(canvas, file, accent, view, rows = null) {
-  const g = canvas.getContext('2d'), w = canvas.width, lh = LINE * PPU
+export function sharp(canvas: HTMLCanvasElement, file: Source, accent: string, view: View, rows: [number, number] | null = null) {
+  const g = canvas.getContext('2d')!, w = canvas.width, lh = LINE * PPU
   g.letterSpacing = '0.01px' // any spacing at all turns ligatures off, so => stays =>
   if (!rows) {
     g.fillStyle = PAGE.paper; g.fillRect(0, 0, w, canvas.height)

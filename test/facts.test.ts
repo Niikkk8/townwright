@@ -1,11 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { day, facts, namedIn } from '../stage/facts.ts'
+import type { Links } from '../stage/links.ts'
+import type { Building } from '../stage/types.ts'
+import type { World } from '../stage/world.ts'
 
-const file = (path, src, floors = [], extra = {}) => ({ path, lines: src.split('\n'), tower: { floors }, ...extra })
-const fn = (name) => ({ name, kind: 'function', from: 0, to: 1 })
-const make = (list, users = {}) => [{ files: new Map(list.map((f) => [f.path, f])) }, { users: new Map(Object.entries(users).map(([k, v]) => [k, new Set(v)])) }]
-const texts = (f, links, world) => facts(f, links, world).map((q) => q.text)
+// a file, a world and its links, with no more in them than the facts are counted from
+const file = (path: string, src: string, floors: unknown[] = [], extra = {}) => ({ path, lines: src.split('\n'), tower: { floors }, ...extra }) as unknown as Building
+const fn = (name: string) => ({ name, kind: 'function', from: 0, to: 1 })
+const make = (list: Building[], users: Record<string, string[]> = {}) => [{ files: new Map(list.map((f) => [f.path, f])) }, { users: new Map(Object.entries(users).map(([k, v]) => [k, new Set(v)])) }] as unknown as [World, Links]
+const texts = (f: Building, links: Links, world: World) => facts(f, links, world).map((q) => q.text)
 
 test('only what was counted is said, in the singular when it is one', () => {
   const a = file('a.js', 'x', [fn('build')], { born: Date.UTC(2026, 11, 23, 12) / 1000 }), b = file('b.js', 'x\ny'), [world, links] = make([a, b], { 'a.js': ['b.js'] })

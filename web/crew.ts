@@ -4,19 +4,67 @@ import { hash } from './plan.ts'
 import { PAINT } from './palette.ts'
 import { hex } from './text.ts'
 import { SHAPES } from './kit.ts'
+import type { House, World } from './world.ts'
+import type { Look, Trip } from './types.ts'
+import type { Job, Strokes } from './job.ts'
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), D = Math.PI / 2
-const mat = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true })
+const mat = (c: number) => new THREE.MeshLambertMaterial({ color: c, flatShading: true })
 const WHITE = mat(0xfdfaf0), SHOE = mat(0x35424c), SKIN = mat(0xf2b98c), INK = new THREE.MeshBasicMaterial({ color: 0x20262b }), WOOD = mat(0xc98d52), ROPE = mat(0x5b4a3c), TIN = mat(0xdfe6e8), SHADOW = new THREE.MeshBasicMaterial({ color: 0x2a2018, transparent: true, opacity: 0.28, depthWrite: false })
-const LINE = mat(0xd9c7a0), GEO = {}
-const geo = (k, f) => (GEO[k] ??= f())
-const part = (g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); return o }
-const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), ease = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t) }, out = (t) => 1 - (1 - clamp(t, 0, 1)) ** 3
-const damp = (a, b, hl, dt) => b + (a - b) * 2 ** (-dt / hl)
+const LINE = mat(0xd9c7a0), GEO: Record<string, THREE.BufferGeometry> = {}
+const geo = (k: string, f: () => THREE.BufferGeometry) => (GEO[k] ??= f())
+const part = <M extends THREE.Material>(g: THREE.BufferGeometry, m: M, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); return o }
+const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x)), ease = (t: number) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t) }, out = (t: number) => 1 - (1 - clamp(t, 0, 1)) ** 3
+const damp = (a: number, b: number, hl: number, dt: number) => b + (a - b) * 2 ** (-dt / hl)
 
-let glowTex
-const glow = () => { if (glowTex) return glowTex; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 4, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(1, '#0000'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return (glowTex = new THREE.CanvasTexture(c)) }
+let glowTex: THREE.CanvasTexture | undefined
+const glow = () => { if (glowTex) return glowTex; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g!.createRadialGradient(32, 32, 4, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(1, '#0000'); g!.fillStyle = r; g!.fillRect(0, 0, 64, 64); return (glowTex = new THREE.CanvasTexture(c)) }
 export class Painter {
-  constructor(crew, id, kind, tint, pos) {
+  crew: Crew
+  id: string
+  kind: string
+  tint: number
+  pos: THREE.Vector3
+  colour: number
+  face: number
+  want: number
+  jobs: Job[]
+  look: Look | null
+  state: string
+  path: string | null
+  idle: number
+  seed: number
+  squash: number
+  born: number
+  paint: THREE.MeshLambertMaterial
+  object: THREE.Group
+  body: THREE.Group
+  head: THREE.Group
+  eyes?: THREE.Mesh[]
+  legs: THREE.Group[]
+  arms: THREE.Group[]
+  brush: THREE.Group
+  pole: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>
+  tip: THREE.Group
+  cradle: THREE.Group
+  ropes: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>[]
+  balloon: THREE.Group
+  bal: THREE.Vector3
+  balv: THREE.Vector3
+  string: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>
+  blobs: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
+  lamp: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
+  all: THREE.Object3D[]
+  cr: THREE.Vector3
+  hand: THREE.Vector3
+  aim: THREE.Vector3
+  fly?: Trip | null
+  house?: House | null
+  next?: Look | null
+  prep?: number
+  working!: boolean
+  since!: number
+  bye?: number
+  constructor(crew: Crew, id: string, kind: string, tint: number, pos: THREE.Vector3) {
     this.crew = crew; this.id = id; this.kind = kind; this.tint = tint; this.colour = PAINT[tint]
     this.pos = pos.clone(); this.face = Math.PI; this.want = Math.PI; this.jobs = []; this.look = null; this.state = 'think'; this.path = null; this.idle = 0; this.seed = hash(id) * 9; this.squash = 1; this.born = 0
     const paint = (this.paint = mat(this.colour)), g = (this.object = new THREE.Group()), b = (this.body = new THREE.Group())
@@ -55,7 +103,7 @@ export class Painter {
   get job() { return this.jobs[0] }
   get flying() { return !!this.fly }
   // head for a wall. The painter takes off, crosses above the roofs and comes down in front of the line.
-  go(to, house, n) {
+  go(to: THREE.Vector3, house: House, n: number) {
     if (this.fly && house === this.house) { this.fly.b.copy(to); return }
     const d = Math.hypot(to.x - this.pos.x, to.z - this.pos.z)
     if (d < 0.6 && Math.abs(to.y - this.pos.y) < 1) { this.house = house; return }
@@ -65,18 +113,18 @@ export class Painter {
     this.fly = { a: this.pos.clone(), b: to.clone(), top: Math.max(top, 3) + Math.min(9, d * 0.12), t: 0, T: clamp(1 + d / 75, 1.1, 3), n }
     this.house = house; this.cradle.visible = false
   }
-  spot(house, row, col) { // where to stand for a line: right of the cursor, a bit below it
+  spot(house: House, row: number, col: number) { // where to stand for a line: right of the cursor, a bit below it
     const q = house.cell(row, clamp(col + 21, 15, 106), 0.72), y = q.y - 1.36, low = Math.max(0, 0.24 - y)
     q.x += house.dir * low * 1.1; q.y = y + low; return q // near the ground, stand further off and reach
   }
-  update(dt, now) {
+  update(dt: number, now: number) {
     this.born = Math.min(1, this.born + dt * 2.2)
     let j = this.job
     while (j && (j.done || j.house.gone)) { this.jobs.shift(); if (j.house.jobs[0] === j) j.house.jobs.shift(); j = this.job; this.look = null; this.idle = 0 }
     if (this.house?.gone) { this.house = null; this.look = null }
     // reads come in bursts: finish the trip and a short look before taking the newest one
     if (this.next && !this.fly && (!this.look || this.look.t > 0.7)) { this.look = this.next; this.next = null }
-    let target = null, working = false
+    let target: THREE.Vector3 | null = null, working = false
     if (j) {
       for (let g = 0; !j.ready && g < 50; g++) this.crew.hurry(j.house, j) // someone else's older edit to this file goes first
       target = this.spot(j.house, j.row, j.col)
@@ -120,12 +168,12 @@ export class Painter {
     const kick = f ? Math.sin(now * 9 + this.seed) * 0.4 : 0
     this.legs[0].rotation.x = f ? 0.5 + kick : 0; this.legs[1].rotation.x = f ? 0.2 - kick : 0
     this.head.rotation.set(working ? -0.22 : this.look && at ? -0.15 : 0.04 * breathe, working ? 0.35 : Math.sin(now * 0.7 + this.seed) * 0.18, 0)
-    const blink = (now * 0.31 + this.seed) % 1 < 0.035 ? 0.15 : 1.5; this.eyes.forEach((e) => (e.scale.y = blink))
+    const blink = (now * 0.31 + this.seed) % 1 < 0.035 ? 0.15 : 1.5; this.eyes!.forEach((e) => (e.scale.y = blink))
     this.arms[0].rotation.set(f ? -0.2 : 0.05 * breathe, 0, -0.18)
     o.updateMatrixWorld(true)
     const sh = this.arms[1].getWorldPosition(this.hand)
     // aim: at the cursor when painting, up the string when flying, resting otherwise
-    let wantAim
+    let wantAim: THREE.Vector3
     if (working) { wantAim = j.house.cell(j.row, j.col, 0.03); const press = j.pressed ? Math.sin(now * 38) * 0.028 : 0; wantAim.y += press; if (!j.pressed) wantAim.z += j.house.dir * 0.07 }
     else if (f) wantAim = sh.clone().add(V(0.05, 1.3, 0))
     else wantAim = sh.clone().add(V(Math.sin(this.face + 0.9) * 0.4, 0.75 + 0.03 * breathe, Math.cos(this.face + 0.9) * 0.4))
@@ -139,15 +187,15 @@ export class Painter {
 
     // ---- cradle, balloon, shadow, reading light
     this.cradle.visible = !!at && this.pos.y > 0.3
-    if (this.cradle.visible) { this.cradle.position.copy(this.pos); this.cradle.rotation.set(0, this.house.dir > 0 ? 0 : Math.PI, 0); this.cradle.rotation.z = Math.sin(now * 1.7 + this.seed) * 0.008; const L = Math.max(0.2, this.house.grown + 0.1 - this.pos.y); this.ropes.forEach((r) => (r.scale.y = L)) }
-    const rest = at ? Math.max(this.house.grown + 4.5 - this.pos.y, 5) : f ? 3 : 3.6
-    const want = V(this.pos.x + (at ? 0.92 * this.house.dir : 0), this.pos.y + rest, this.pos.z + (at ? this.house.dir * -0.6 : 0)); want.x += Math.sin(now * 0.8 + this.seed) * 0.35; want.y += Math.sin(now * 1.1 + this.seed) * 0.2
+    if (this.cradle.visible) { this.cradle.position.copy(this.pos); this.cradle.rotation.set(0, this.house!.dir > 0 ? 0 : Math.PI, 0); this.cradle.rotation.z = Math.sin(now * 1.7 + this.seed) * 0.008; const L = Math.max(0.2, this.house!.grown + 0.1 - this.pos.y); this.ropes.forEach((r) => (r.scale.y = L)) }
+    const rest = at ? Math.max(this.house!.grown + 4.5 - this.pos.y, 5) : f ? 3 : 3.6
+    const want = V(this.pos.x + (at ? 0.92 * this.house!.dir : 0), this.pos.y + rest, this.pos.z + (at ? this.house!.dir * -0.6 : 0)); want.x += Math.sin(now * 0.8 + this.seed) * 0.35; want.y += Math.sin(now * 1.1 + this.seed) * 0.2
     this.bal.x = damp(this.bal.x, want.x, 0.16, dt); this.bal.z = damp(this.bal.z, want.z, 0.16, dt); this.bal.y = damp(this.bal.y, want.y, 0.22, dt)
     const lag = this.bal.clone().sub(want).clampLength(0, 1.3); this.bal.copy(want).add(lag) // tied on: it can trail, not detach
     const big = clamp(this.crew.world.cam.position.distanceTo(this.bal) / 55, 1, 6) // stays findable from the map
     this.bal.y += (big - 1) * 1.3
     this.balloon.position.copy(this.bal); this.balloon.scale.setScalar(1.15 * s * big); this.balloon.rotation.set((this.bal.z - this.pos.z) * 0.06, now * 0.2, -(this.bal.x - this.pos.x) * 0.06)
-    const from = f ? this.aim : at && this.pos.y > 0.3 ? V(want.x, this.house.grown, this.house.z - this.house.dir * 0.3) : this.pos.clone().add(V(0, 1.0, 0)), to = this.bal.clone().add(V(0, -1.35 * 1.15 * big, 0)), sd = to.sub(from), sl = sd.length()
+    const from = f ? this.aim : at && this.pos.y > 0.3 ? V(want.x, this.house!.grown, this.house!.z - this.house!.dir * 0.3) : this.pos.clone().add(V(0, 1.0, 0)), to = this.bal.clone().add(V(0, -1.35 * 1.15 * big, 0)), sd = to.sub(from), sl = sd.length()
     this.string.position.copy(from); this.string.scale.y = sl; this.string.quaternion.setFromUnitVectors(UP, sd.normalize()); this.bal.y -= (big - 1) * 1.3
     this.blobs.position.set(this.pos.x, 0.27, this.pos.z); this.blobs.scale.setScalar(s * clamp(1.2 - this.pos.y / 14, 0, 1.2)); this.blobs.visible = this.pos.y < 14
     const lit = this.look && !this.look.quiet && at && !j ? 1 : 0; this.lamp.material.opacity = damp(this.lamp.material.opacity, lit * 0.42, 0.1, dt); this.lamp.visible = this.lamp.material.opacity > 0.01
@@ -157,9 +205,19 @@ export class Painter {
 }
 
 export class Crew {
-  constructor(world, strokes) { this.world = world; this.strokes = strokes; this.group = new THREE.Group(); world.scene.add(this.group); this.list = new Map(); this.loose = []; this.gone = new Set(); this.n = 0 }
+  world: World
+  strokes: Strokes
+  group: THREE.Group
+  list: Map<string, Painter>
+  loose: Job[]
+  gone: Set<Painter>
+  n: number
+  now?: number
+  hold!: Painter | null
+  onland?: (p: Painter) => void
+  constructor(world: World, strokes: Strokes) { this.world = world; this.strokes = strokes; this.group = new THREE.Group(); world.scene.add(this.group); this.list = new Map(); this.loose = []; this.gone = new Set(); this.n = 0 }
   reset() { for (const p of [...this.list.values(), ...this.gone]) p.leave(); this.list.clear(); this.gone.clear(); this.loose = []; this.n = 0 }
-  get(id, kind) {
+  get(id: string, kind: string | null) {
     let p = this.list.get(id)
     if (p) { if (kind && kind !== p.kind) p.kind = kind; return p }
     const boss = kind !== 'main' && this.list.get(id.split('/')[0]), k = this.n++
@@ -169,15 +227,15 @@ export class Crew {
     return p
   }
   // run every older job on this wall to its end, right now
-  hurry(house, until) { while (house.jobs.length && house.jobs[0] !== until) { const j = house.jobs.shift(); j.finish(this.now ?? 0) } }
-  add(job, who) { job.house.jobs.push(job); if (who) who.jobs.push(job); else this.loose.push(job) }
-  update(dt, now) {
+  hurry(house: House, until: Job | null) { while (house.jobs.length && house.jobs[0] !== until) { const j = house.jobs.shift(); j!.finish(this.now ?? 0) } }
+  add(job: Job, who: Painter | null) { job.house.jobs.push(job); if (who) who.jobs.push(job); else this.loose.push(job) }
+  update(dt: number, now: number) {
     this.now = now
     for (const j of this.loose) { if (!j.done) { this.hurry(j.house, j); j.update(dt, now) } if (j.done && j.house.jobs[0] === j) j.house.jobs.shift() }
     this.loose = this.loose.filter((j) => !j.done)
     for (const p of this.list.values()) p.update(dt, now)
     for (const p of this.gone) { p.update(dt, now); if (!p.jobs.length && !p.fly) { p.bye = (p.bye ?? 0) + dt; if (p.bye > 1.2) { p.pos.y += dt * 9 * (p.bye - 1); p.house = null } if (p.bye > 4.5) { p.leave(); this.gone.delete(p) } } }
   }
-  dismiss(id) { const p = this.list.get(id); if (!p) return; this.list.delete(id); this.gone.add(p); p.state = 'left'; p.look = null }
+  dismiss(id: string) { const p = this.list.get(id); if (!p) return; this.list.delete(id); this.gone.add(p); p.state = 'left'; p.look = null }
 }
 export const paintRGB = PAINT.map(hex)

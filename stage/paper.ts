@@ -3,6 +3,10 @@ import * as THREE from 'three'
 import { LOOK } from './look.ts'
 import { STYLE, dim, rgb, run, seg } from './ink.ts'
 import { Desk } from './desk.ts'
+import type { World } from './world.ts'
+import type { Letters } from './letters.ts'
+import type { Ink } from './ink.ts'
+import type { Building, District, Seg, Spot } from './types.ts'
 
 const R = 7, TALLER = 1.2, MARGIN = 3.4 // radius of the curl; how much the elevation is stretched upwards; the bare edge
 export const FRONT = 17 // paper in front of the city, for the title
@@ -13,7 +17,7 @@ export const PATTERNS = 8
 function noise(size = 256) {
   let n = 11
   const rnd = () => (n = (n * 48271) % 2147483647) / 2147483647, data = new Uint8Array(size * size * 4), sum = new Float32Array(size * size * 4)
-  const add = (channel, cx, cy, amount) => {
+  const add = (channel: number, cx: number, cy: number, amount: number) => {
     const g = Float32Array.from({ length: cx * cy }, rnd)
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const u = (x / size) * cx, v = (y / size) * cy, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, s = a * a * (3 - 2 * a), t = b * b * (3 - 2 * b), i1 = (i + 1) % cx, j1 = (j + 1) % cy
@@ -115,10 +119,36 @@ void main(){
   gl_FragColor = vec4(c * lampLight(p), 1.);
 }`
 
+/** The sheet: its edges, and where the wall stands that carries the elevation. */
+interface Size { x0: number; x1: number; z0: number; z1: number; high: number; foot: number; zw: number; top: number }
+/** How much of it is there, each 0 to 1. */
+export interface Brushed { brushed: number; front: number; wall: number }
+/** A building seen from the front. */
+interface Seen { f: Building; l: number; r: number; h: number; z: number }
+
 export class Paper {
-  constructor(scene, ink, letters) {
+  scene: THREE.Scene
+  ink: Ink
+  letters: Letters
+  wall: number
+  front: number
+  since: number
+  ids: THREE.DataTexture
+  rects: THREE.DataTexture
+  uniforms: Record<string, THREE.IUniform>
+  sheet: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
+  desk: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
+  props: Desk
+  back!: number
+  size!: Size
+  swatches!: unknown[]
+  place!: (i: number, x: number, z: number, w: number, d: number, pattern: number, strong: number) => void
+  list!: District[]
+  frame!: { L: number; Q: number; F: number; T: number }
+  shape!: number
+  constructor(scene: THREE.Scene, ink: Ink, letters: Letters) {
     this.scene = scene; this.ink = ink; this.letters = letters; this.wall = ink.slot(); this.front = ink.slot(); this.since = 0
-    const col = (h) => ({ value: rgb(h) }), grain = noise()
+    const col = (h: string) => ({ value: rgb(h) }), grain = noise()
     this.ids = new THREE.DataTexture(new Uint8Array(GRID * GRID), GRID, GRID, THREE.RedFormat); this.ids.unpackAlignment = 1
     this.rects = new THREE.DataTexture(new Float32Array(PLATES * 2 * 4), PLATES, 2, THREE.RGBAFormat, THREE.FloatType)
     // for the idle show: lift curls the front corners, leaf is the strength of the leaf shadows, brushed runs 0 to 1 when the sheet is coated
@@ -132,13 +162,13 @@ export class Paper {
     this.props = new Desk(scene)
   }
   // a point of the flat sheet, where it really is: along the desk, round the curl, up the wall
-  map(x, z) {
+  map(x: number, z: number) {
     const s = this.back - z
     if (s <= 0) return [x, 0, z]
     const a = s / R
     return a < Math.PI / 2 ? [x, R * (1 - Math.cos(a)), this.back - R * Math.sin(a)] : [x, R + s - (R * Math.PI) / 2, this.back - R]
   }
-  layout(world) {
+  layout(world: World) {
     const b = world.bounds, tall = Math.max(1, ...[...world.files.values()].map((f) => f.tower?.top ?? 0)) * TALLER, high = Math.max(14, tall + 9)
     const side = Math.max(9, (48 - (b.max.x - b.min.x)) / 2), x0 = b.min.x - side, x1 = b.max.x + side, // never too narrow to be lettered
       z1 = b.max.z + FRONT, back = (this.back = b.min.z - 7), z0 = back - (R * Math.PI) / 2 - high
@@ -146,7 +176,7 @@ export class Paper {
     this.uniforms.sheet.value.set(x0, x1, z0, z1)
     this.props.layout(this.size, back)
     // the sheet, as rows of points that follow the curl
-    const nx = 40, zs = [...Array.from({ length: 13 }, (_, i) => z1 + ((back - z1) * i) / 12), ...Array.from({ length: 16 }, (_, i) => back - (R * Math.PI) / 2 * ((i + 1) / 16)), z0], pos = [], flat = [], index = []
+    const nx = 40, zs = [...Array.from({ length: 13 }, (_, i) => z1 + ((back - z1) * i) / 12), ...Array.from({ length: 16 }, (_, i) => back - (R * Math.PI) / 2 * ((i + 1) / 16)), z0], pos: number[] = [], flat: number[] = [], index: number[] = []
     zs.forEach((z, j) => { for (let i = 0; i <= nx; i++) { const x = x0 + ((x1 - x0) * i) / nx, m = this.map(x, z), s = back - z; pos.push(...m); flat.push(x, z, s <= 0 ? 0 : s < (R * Math.PI) / 2 ? s / ((R * Math.PI) / 2) : 1 + (s - (R * Math.PI) / 2) / high) } if (j) for (let i = 0; i < nx; i++) { const a = (j - 1) * (nx + 1) + i, c = a + nx + 1; index.push(a, a + 1, c, c, a + 1, c + 1) } })
     this.sheet.geometry.dispose()
     this.sheet.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setAttribute('flat_', new THREE.Float32BufferAttribute(flat, 3)); this.sheet.geometry.setIndex(index)
@@ -154,19 +184,19 @@ export class Paper {
     this.desk.geometry.dispose()
     this.desk.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-D, -0.3, D, D, -0.3, D, -D, -0.3, -D, D, -0.3, -D], 3)).setAttribute('flat_', new THREE.Float32BufferAttribute([-D, D, 0, D, D, 0, -D, -D, 0, D, -D, 0], 3)); this.desk.geometry.setIndex([0, 1, 2, 2, 1, 3])
     this.ink.move(this.front, {}); this.ink.move(this.wall, {})
-    this.plates(world); this.margin(world); this.title(world); this.elevation(world)
+    this.plates(world); this.margin(); this.title(world); this.elevation(world)
   }
   // which plate is where, for the shader, and each folder's border and dimension line
-  plates(world) {
+  plates(world: World) {
     const { x0, x1, z0, z1 } = this.size, ids = this.ids.image.data, r = this.rects.image.data, list = [...world.districts.values()]
-    ids.fill(0); r.fill(0)
+    ids!.fill(0); r!.fill(0)
     this.swatches = []
-    const place = (i, x, z, w, d, pattern, strong) => {
-      r.set([x, z, w, d], i * 4); r.set([pattern, strong, 0, 0], (PLATES + i) * 4)
-      const cell = (v, a, b) => Math.max(0, Math.min(GRID - 1, Math.floor(((v - a) / (b - a)) * GRID)))
-      for (let gz = cell(z, z0, z1); gz <= cell(z + d, z0, z1); gz++) for (let gx = cell(x, x0, x1); gx <= cell(x + w, x0, x1); gx++) ids[gz * GRID + gx] = i + 1
+    const place = (i: number, x: number, z: number, w: number, d: number, pattern: number, strong: number) => {
+      r!.set([x, z, w, d], i * 4); r!.set([pattern, strong, 0, 0], (PLATES + i) * 4)
+      const cell = (v: number, a: number, b: number) => Math.max(0, Math.min(GRID - 1, Math.floor(((v - a) / (b - a)) * GRID)))
+      for (let gz = cell(z, z0, z1); gz <= cell(z + d, z0, z1); gz++) for (let gx = cell(x, x0, x1); gx <= cell(x + w, x0, x1); gx++) ids![gz * GRID + gx] = i + 1
     }
-    const segs = []
+    const segs: Seg[] = []
     list.slice(0, PLATES - PATTERNS - 1).forEach((d, i) => {
       d.pattern = i % (PATTERNS * 2)
       place(i, d.x, d.z, d.w, d.d, d.pattern, 0.22)
@@ -174,7 +204,7 @@ export class Paper {
       segs.push(seg([a - k, y, c], [b + k, y, c], o), seg([b, y, c - k], [b, y, e + k], o), seg([a, y, c - k], [a, y, e + k], o), seg([a - k, y, e], [gate - 0.9, y, e], o), seg([gate + 0.9, y, e], [b + k, y, e], o))
       for (const s of [-0.9, 0.9]) segs.push(seg([gate + s, y, e - 0.35], [gate + s, y, e + 0.35], o)) // the gate, where its roads come out
       let lines = 0; for (const f of d.files) lines += f.lines.length
-      let name = (d.folder || world.name) + '/'; const fits = (t) => this.letters.width(t, 1.75) < d.w + 2
+      let name = (d.folder || world.name) + '/'; const fits = (t: string) => this.letters.width(t, 1.75) < d.w + 2
       while (!fits(name) && /^(…\/)?[^/]+\/./.test(name)) name = '…/' + name.replace(/^(…\/)?[^/]+\//, '') // the end of a long path says which folder it is
       const rest = `${d.files.length} FILE${d.files.length === 1 ? '' : 'S'} · ${lines.toLocaleString('en-US')} LINE${lines === 1 ? '' : 'S'}`
       segs.push(...dim([a, y, e], [b, y, e], [0, 0, 1.05], [], { px: 1, colour: LOOK.line3, from: 0.3, to: 0.6 }))
@@ -189,20 +219,20 @@ export class Paper {
   }
   // zones along the edge, as on a map: A to H down the side, 1 to 12 along the front
   margin() {
-    const { x0, x1, z0, z1 } = this.size, segs = [], y = 0.012, navy = LOOK.navy, m = MARGIN - 0.9, put = (k, text, x, z) => this.letters.put('zone ' + k, this.front, text, { at: [x, y, z], size: 1.35, colour: navy, mode: 'ground', align: 'center', order: [0.1, 0.1], shift: [0, -0.35] })
+    const { x0, x1, z0, z1 } = this.size, segs: Seg[] = [], y = 0.012, navy = LOOK.navy, m = MARGIN - 0.9, put = (k: string, text: string, x: number, z: number) => this.letters.put('zone ' + k, this.front, text, { at: [x, y, z], size: 1.35, colour: navy, mode: 'ground', align: 'center', order: [0.1, 0.1], shift: [0, -0.35] })
     const o = { px: 1.2, colour: navy, from: 0, to: 0.3 }
     segs.push(...run([[x0 + 0.5, y, this.back], [x0 + 0.5, y, z1 - 0.5], [x1 - 0.5, y, z1 - 0.5], [x1 - 0.5, y, this.back]], o))
     for (let i = 0; i < 12; i++) { const a = x0 + 0.5 + ((x1 - x0 - 1) * i) / 12, w = (x1 - x0 - 1) / 12; if (i) segs.push(seg([a, y, z1 - 0.5], [a, y, z1 - m + 0.2], o)); put('x' + i, String(i + 1), a + w / 2, z1 - 1.5) }
     const deep = z1 - m - this.back, n = 8
     for (let i = 0; i < n; i++) { const a = this.back + (deep * i) / n, w = deep / n; if (i) for (const [s, t] of [[x0 + 0.5, x0 + m - 0.2], [x1 - 0.5, x1 - m + 0.2]]) segs.push(seg([s, y, a], [t, y, a], o)); put('l' + i, 'ABCDEFGH'[i], x0 + 1.5, a + w / 2); put('r' + i, 'ABCDEFGH'[i], x1 - 1.5, a + w / 2) }
     // the frame just inside the blue, and on up the wall
-    const f = (v, s) => v + s * (MARGIN + 1.1), at = (x, z) => { const q = this.map(x, z); return q[1] ? [q[0], q[1], q[2] + 0.05] : [q[0], y, q[2]] }, up = Array.from({ length: 13 }, (_, i) => this.back - ((R * Math.PI) / 2) * (i / 12)), L = f(x0, 1), Q = f(x1, -1), F = f(z1, -1), T = z0 + MARGIN + 1.1, heavy = { px: 2, from: 0, to: 0.5 }
+    const f = (v: number, s: number) => v + s * (MARGIN + 1.1), at = (x: number, z: number) => { const q = this.map(x, z); return q[1] ? [q[0], q[1], q[2] + 0.05] : [q[0], y, q[2]] }, up = Array.from({ length: 13 }, (_, i) => this.back - ((R * Math.PI) / 2) * (i / 12)), L = f(x0, 1), Q = f(x1, -1), F = f(z1, -1), T = z0 + MARGIN + 1.1, heavy = { px: 2, from: 0, to: 0.5 }
     segs.push(...run([at(L, F), at(Q, F)], heavy), ...run([at(L, F), ...up.map((z) => at(L, z)), at(L, T)], heavy), ...run([at(Q, F), ...up.map((z) => at(Q, z)), at(Q, T)], heavy), seg(at(L, T), at(Q, T), heavy))
     this.ink.set('margin', this.front, segs)
     this.frame = { L, Q, F, T }
   }
   // the name of the drawing, in letters three units high, and what its marks mean
-  title(world) {
+  title(world: World) {
     const b = world.bounds, y = 0.012, { L, Q } = this.frame, z = b.max.z + 9
     let lines = 0; for (const f of world.files.values()) lines += f.lines.length
     const name = world.name.toUpperCase(), sub = `GENERAL ARRANGEMENT · ${world.files.size} FILE${world.files.size === 1 ? '' : 'S'} · ${lines.toLocaleString('en-US')} LINE${lines === 1 ? '' : 'S'} · N.T.S.`
@@ -210,7 +240,7 @@ export class Paper {
     this.letters.put('title', this.front, name, { at: [L + 1.6, y, z + 0.4], size, mode: 'ground', weight: 3, order: [0.3, 0.9] })
     this.letters.put('subtitle', this.front, sub, { at: [L + 1.7, y, z + 2.4], size: small, mode: 'ground', colour: LOOK.line2, weight: 1, order: [0.6, 1] })
     // the key to the marks, in the right-hand corner
-    const files = [...world.files.values()], anyBorn = files.some((f) => f.born), segs = [], marks = []
+    const files = [...world.files.values()], anyBorn = files.some((f) => f.born), segs: Seg[] = [], marks: [kind: string, text: string][] = []
     if (files.some((f) => f.tower?.floors.some((q) => q.todo))) marks.push(['todo', 'TODO OR FIXME INSIDE'])
     if (files.some((f) => f.covered?.size)) marks.push(['test', 'NAMED IN A TEST FILE'])
     if (anyBorn && files.some((f) => !f.born && !f.fresh)) marks.push(['phantom', 'NO COMMIT WHEN THE SERVER STARTED'])
@@ -227,9 +257,9 @@ export class Paper {
     this.ink.set('key', this.front, segs)
   }
   // the whole city seen square from the front, projected on to the wall
-  elevation(world) {
+  elevation(world: World) {
     const { foot, zw } = this.size, z = zw + 0.06, files = [...world.files.values()].filter((f) => f.tower).map((f) => ({ f, l: f.pos.x - f.tower.wide / 2, r: f.pos.x + f.tower.wide / 2, h: f.tower.top * TALLER, z: f.pos.z }))
-    const segs = [], P = (x, h) => [x, foot + h, z]
+    const segs: Seg[] = [], P = (x: number, h: number) => [x, foot + h, z]
     if (files.length) {
       files.sort((a, b) => b.z - a.z || a.l - b.l)
       const n = files.length
@@ -238,19 +268,19 @@ export class Paper {
         segs.push(...run([P(q.l, 0), P(q.l, q.h), P(q.r, q.h), P(q.r, 0)], o))
       })
       // the skyline: the highest thing at every x
-      const cuts = [...new Set(files.flatMap((q) => [q.l, q.r]))].sort((a, b) => a - b), sky = []
-      const topAt = (x) => files.reduce((m, q) => (q.l < x && q.r > x && q.h > m.h ? q : m), { h: 0 })
-      const makers = new Set()
-      cuts.forEach((x, i) => { if (i === cuts.length - 1) return; const m = topAt((x + cuts[i + 1]) / 2); if (m.f) makers.add(m); if (sky.length && sky.at(-1)[1] !== foot + m.h) sky.push(P(x, m.h)); else if (!sky.length) sky.push(P(x, 0), P(x, m.h)); else sky.pop(); sky.push(P(cuts[i + 1], m.h)) })
-      sky.push(P(cuts.at(-1), 0))
+      const cuts = [...new Set(files.flatMap((q) => [q.l, q.r]))].sort((a, b) => a - b), sky: Spot[] = []
+      const topAt = (x: number) => files.reduce<Partial<Seen> & { h: number }>((m, q) => (q.l < x && q.r > x && q.h > m.h ? q : m), { h: 0 })
+      const makers = new Set<Partial<Seen> & { h: number }>()
+      cuts.forEach((x, i) => { if (i === cuts.length - 1) return; const m = topAt((x + cuts[i + 1]) / 2); if (m.f) makers.add(m); if (sky.length && sky.at(-1)![1] !== foot + m.h) sky.push(P(x, m.h)); else if (!sky.length) sky.push(P(x, 0), P(x, m.h)); else sky.pop(); sky.push(P(cuts[i + 1], m.h)) })
+      sky.push(P(cuts.at(-1)!, 0))
       segs.push(...run(sky, { px: 2.4, from: 0.6, to: 1 }))
       // ground line, with the earth below it
       const [a, b] = [this.frame.L + 2, this.frame.Q - 2]
       segs.push(seg(P(a, 0), P(b, 0), { px: 2.4, from: 0, to: 0.3 }))
       for (let x = a + 0.6; x < b; x += 1.5) segs.push(seg(P(x, 0), P(x - 0.55, -0.7), { px: 1, colour: LOOK.line3, from: 0.2, to: 0.4 }))
       // projection lines, from the plan up to the elevation
-      for (const q of [...makers].sort((p, r) => r.h - p.h).slice(0, 0)) for (const x of [q.l, q.r]) {
-        const pts = [[x, 0.012, q.z - 3]]
+      for (const q of [...makers].sort((p, r) => r.h - p.h).slice(0, 0)) for (const x of [q.l!, q.r!]) {
+        const pts = [[x, 0.012, q.z! - 3]]
         for (let i = 0; i <= 8; i++) { const m = this.map(x, this.back - ((R * Math.PI) / 2) * (i / 8)); pts.push([m[0], Math.max(0.012, m[1]), m[2] + (i ? 0.05 : 0)]) }
         pts.push(P(x, 0)); segs.push(...run(pts, { px: 1, style: STYLE.hidden, colour: '#4b657d', from: 0, to: 0.7 }))
       }
@@ -265,8 +295,8 @@ export class Paper {
     this.ink.set('elevation', this.wall, segs)
     this.shape = this.shapeOf(world)
   }
-  shapeOf(world) { let s = 0; for (const f of world.files.values()) s += (f.tower?.top ?? 0) * 1.37 + f.pos.x * 0.01 + f.pos.z * 0.013; return s + world.files.size * 1000 }
-  update(dt, world, eye, drawn) {
+  shapeOf(world: World) { let s = 0; for (const f of world.files.values()) s += (f.tower?.top ?? 0) * 1.37 + f.pos.x * 0.01 + f.pos.z * 0.013; return s + world.files.size * 1000 }
+  update(dt: number, world: World, eye: THREE.PerspectiveCamera, drawn: Brushed) {
     this.ink.state(this.front, { drawn: drawn.front }); this.ink.state(this.wall, { drawn: drawn.wall, alpha: eye.position.z > this.size.zw ? 1 : 0 }); this.uniforms.brushed.value = drawn.brushed
     if ((this.since += dt) > 1) { this.since = 0; if (drawn.wall >= 1 && this.shapeOf(world) !== this.shape) this.elevation(world) }
   }

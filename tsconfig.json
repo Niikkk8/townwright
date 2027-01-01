@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "es2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "types": ["node"],
+    "resolveJsonModule": true,
+    // esbuild and tsx turn the source into JavaScript, one file at a time. tsc only checks.
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    // a field without a value is only a type: it must not put an undefined property on the object
+    "useDefineForClassFields": false
+  },
+  "include": ["brand.ts", "bin", "city", "hooks", "model", "server", "stage", "test", "types", "web"]
+}

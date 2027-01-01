@@ -1,6 +1,7 @@
 // Low-poly parts, all made here. One instanced mesh per shape, so a whole town is a handful of draw calls.
 import * as THREE from 'three'
-const shade = (g, lo = 0.8) => { // darker towards the ground: cheap ambient occlusion
+import type { Part, Shapes } from './types.ts'
+const shade = (g: THREE.BufferGeometry, lo = 0.8) => { // darker towards the ground: cheap ambient occlusion
   g = g.index ? g.toNonIndexed() : g
   g.computeVertexNormals()
   const p = g.attributes.position, c = new Float32Array(p.count * 3)
@@ -10,39 +11,41 @@ const shade = (g, lo = 0.8) => { // darker towards the ground: cheap ambient occ
   g.setAttribute('color', new THREE.BufferAttribute(c, 3))
   return g
 }
-const up = (g) => g.translate(0, 0.5, 0)
+const up = (g: THREE.BufferGeometry) => g.translate(0, 0.5, 0)
 const prism = () => { const s = new THREE.Shape([new THREE.Vector2(-0.5, 0), new THREE.Vector2(0.5, 0), new THREE.Vector2(0, 1)]); return new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5) }
-const blob = (seed) => { const g = new THREE.IcosahedronGeometry(0.5, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + 0.16 * Math.sin(p.getX(i) * 9 + seed) * Math.cos(p.getZ(i) * 8 + p.getY(i) * 7); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k) } return g }
-export const SHAPES = {
+const blob = (seed: number) => { const g = new THREE.IcosahedronGeometry(0.5, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + 0.16 * Math.sin(p.getX(i) * 9 + seed) * Math.cos(p.getZ(i) * 8 + p.getY(i) * 7); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k) } return g }
+export const SHAPES: Record<'box' | 'slab' | 'prism' | 'cyl' | 'cone' | 'blob' | 'pyr', () => THREE.BufferGeometry> = {
   box: () => shade(up(new THREE.BoxGeometry(1, 1, 1)), 0.86), slab: () => shade(up(new THREE.BoxGeometry(1, 1, 1)), 1), prism: () => shade(prism(), 0.9),
   cyl: () => shade(up(new THREE.CylinderGeometry(0.5, 0.5, 1, 8)), 0.86), cone: () => shade(up(new THREE.ConeGeometry(0.5, 1, 8)), 0.85), blob: () => shade(blob(1), 0.72), pyr: () => shade(up(new THREE.ConeGeometry(0.7071, 1, 4).rotateY(Math.PI / 4)), 0.9),
 }
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), C = new THREE.Color()
 export class Kit {
-  constructor(material, cap = { box: 6000, slab: 1500, prism: 600, cyl: 3000, cone: 800, blob: 1600, pyr: 500 }) {
+  object: THREE.Group
+  pool: Record<string, Shapes>
+  constructor(material: THREE.Material, cap: Partial<Record<keyof typeof SHAPES, number>> = { box: 6000, slab: 1500, prism: 600, cyl: 3000, cone: 800, blob: 1600, pyr: 500 }) {
     this.object = new THREE.Group(); this.pool = {}
-    for (const [k, n] of Object.entries(cap)) {
+    for (const [k, n] of Object.entries(cap) as [keyof typeof SHAPES, number][]) {
       const m = new THREE.InstancedMesh(SHAPES[k](), material, n)
       m.count = 0; m.frustumCulled = false; m.castShadow = k !== 'slab'; m.receiveShadow = true
       m.setColorAt(0, C.set(0xffffff)); this.object.add(m); this.pool[k] = { m, n, used: 0, free: [] }
     }
   }
   // Returns a handle [shape, id]. Pass it back as `at` to move the same part.
-  put(shape, x, y, z, sx, sy, sz, colour, ry = 0, at = null) {
+  put(shape: string, x: number, y: number, z: number, sx: number, sy: number, sz: number, colour: number | null, ry = 0, at: Part | null = null): Part {
     const p = this.pool[shape], id = at ? at[1] : p.free.pop() ?? p.used++
     if (id >= p.n) this.grow(p)
     p.m.setMatrixAt(id, M.compose(P.set(x, y, z), Q.setFromAxisAngle(Y, ry), S.set(sx, sy, sz)))
-    if (colour !== null) { p.m.setColorAt(id, C.set(colour)); p.m.instanceColor.needsUpdate = true }
+    if (colour !== null) { p.m.setColorAt(id, C.set(colour)); p.m.instanceColor!.needsUpdate = true }
     p.m.count = Math.min(p.n, p.used); p.m.instanceMatrix.needsUpdate = true
     return at ?? [shape, id]
   }
-  grow(p) { // more parts than planned: twice the room, same mesh object swapped in place
+  grow(p: Shapes) { // more parts than planned: twice the room, same mesh object swapped in place
     const old = p.m, m = new THREE.InstancedMesh(old.geometry, old.material, p.n * 2)
-    m.setColorAt(0, C.set(0xffffff)); m.instanceMatrix.array.set(old.instanceMatrix.array); m.instanceColor.array.set(old.instanceColor.array)
+    m.setColorAt(0, C.set(0xffffff)); m.instanceMatrix.array.set(old.instanceMatrix.array); m.instanceColor!.array.set(old.instanceColor!.array)
     m.count = old.count; m.frustumCulled = false; m.castShadow = old.castShadow; m.receiveShadow = true
     this.object.add(m); old.removeFromParent(); old.dispose(); p.m = m; p.n *= 2
   }
-  drop([shape, id]) { const p = this.pool[shape]; p.m.setMatrixAt(id, M.makeScale(0, 0, 0)); p.m.instanceMatrix.needsUpdate = true; p.free.push(id) }
+  drop([shape, id]: Part) { const p = this.pool[shape]; p.m.setMatrixAt(id, M.makeScale(0, 0, 0)); p.m.instanceMatrix.needsUpdate = true; p.free.push(id) }
   reset() { for (const p of Object.values(this.pool)) { p.used = 0; p.free = []; p.m.count = 0 } }
 }
 // Houses: plain boxes, but the shader cuts windows into every side except the painted front.

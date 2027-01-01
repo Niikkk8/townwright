@@ -1,10 +1,11 @@
 // Smoke from some of the chimneys, leaning with the wind.
 import * as THREE from 'three'
 import { hash } from './plan.ts'
+import type { Town } from './town.ts'
 
 const M = new THREE.Matrix4(), V = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), EACH = 7, MOST = 40
 
-export function smoke(set, town) {
+export function smoke(set: THREE.Group, town: Town) {
   const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 2), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     vertexShader: 'attribute float iA; varying float a; varying vec3 n; void main(){ a = iA; n = normalize(mat3(viewMatrix) * mat3(instanceMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.); }',
@@ -12,7 +13,7 @@ export function smoke(set, town) {
   }), MOST * EACH)
   const alpha = new THREE.InstancedBufferAttribute(new Float32Array(MOST * EACH), 1); mesh.geometry.setAttribute('iA', alpha)
   mesh.frustumCulled = false; mesh.layers.set(1); set.add(mesh)
-  return (now) => {
+  return (now: number) => {
     let n = 0
     for (const b of town.houses.values()) {
       if (n >= MOST * EACH) break

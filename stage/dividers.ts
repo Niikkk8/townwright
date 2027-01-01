@@ -5,16 +5,24 @@ import { WIDE } from './screens.ts'
 import { LOOK } from './look.ts'
 import { STYLE, run, seg } from './ink.ts'
 import { BRASS, GOLD, GOLD2, PAINT, STEEL, clamp, lathe, out, paint, smooth, weld } from './instruments.ts'
+import type { World } from './world.ts'
+import type { AgentState } from '../types/protocol.ts'
+import type { Building, Seg, Spot } from './types.ts'
+import type { Ink } from './ink.ts'
+import type { Shade } from './instruments.ts'
+import type { Sounds } from './sound.ts'
 
 const LEG = 1.5, PENCIL = 0.42, FAR = 12 // the length of a leg; further than FAR it leaps instead of walking
 const RINGS = 5, TURN = 0.75 // circles drawn while a command runs, seconds for each
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
-const alive = new Set()
+const alive = new Set<Dividers>()
 
-let made
-const parts = () => (made ??= (() => {
-  const bar = (top, foot, from, to, deep, hex) => paint(new THREE.CylinderGeometry(top, foot, from - to, 4, 1).rotateY(Math.PI / 4).scale(1, 1, deep).translate(0, (from + to) / 2, 0), hex)
-  const eye = (x) => paint(new THREE.CapsuleGeometry(0.034, 0.05, 6, 14).scale(1, 1, 0.45).translate(x, 0, 0), '#ffffff')
+type Part = 'head' | 'face' | 'ring' | 'eyes' | 'needle' | 'thigh' | 'rod' | 'lead' | 'wood'
+type Parts = Record<Part, THREE.BufferGeometry>
+let made: Parts | undefined
+const parts = (): Parts => (made ??= (() => {
+  const bar = (top: number, foot: number, from: number, to: number, deep: number, hex: string) => paint(new THREE.CylinderGeometry(top, foot, from - to, 4, 1).rotateY(Math.PI / 4).scale(1, 1, deep).translate(0, (from + to) / 2, 0), hex)
+  const eye = (x: number) => paint(new THREE.CapsuleGeometry(0.034, 0.05, 6, 14).scale(1, 1, 0.45).translate(x, 0, 0), '#ffffff')
   return {
     // the hinge: a wheel with a milled rim, and the handle you would twirl
     head: weld(
@@ -37,26 +45,110 @@ const parts = () => (made ??= (() => {
   }
 })())
 
+/** Needle, pencil point, hinge and knee. */
+type Joint = 'N' | 'P' | 'H' | 'K'
+type Pose = Record<Joint, THREE.Vector3>
+type Stance = 'ground' | 'edge' | 'wall' | 'air'
+/** Where to be, and how to stand there. */
+interface Place { mode: Stance; at: THREE.Vector3; key?: string }
+/** On its way: step by step, or in one leap. */
+interface Walk { kind: 'walk'; mode: Stance; at: number; n: number; u: number; swing: 'fa' | 'fb'; from: THREE.Vector3; to: THREE.Vector3[]; span: number }
+interface Leap { kind: 'leap'; mode: Stance; from: THREE.Vector3; to: THREE.Vector3; u: number; prep: number; span: number; far: number; drop?: boolean }
+/** Down a wall: the two points, which one moves, and how far it has got. */
+interface Reading { a: number; b: number; k: number; up: number; lift: number; now?: number; a0?: number; b0?: number | null }
+
 const X = V(), Y = V(), Z = V(), B = new THREE.Matrix4(), A1 = V(), A2 = V()
 // stand a part so that its y runs from b to a, its front as near to `front` as that allows
-function stand(o, a, b, front) {
+function stand(o: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, front: THREE.Vector3) {
   Y.subVectors(a, b).normalize(); X.crossVectors(Y, front); if (X.lengthSq() < 1e-4) X.set(1, 0, 0); X.normalize(); Z.crossVectors(X, Y)
   o.quaternion.setFromRotationMatrix(B.makeBasis(X, Y, Z))
 }
 
 export class Dividers {
-  static kit = null // ink, sound and shade, given by works.ts before the first agent
-  constructor(source, scene, colour, start, parent = null) {
+  wide: number
+  colour: string
+  s: number
+  mixing: number
+  fa: THREE.Vector3
+  fb: THREE.Vector3
+  scene: THREE.Scene
+  parent: Dividers | null
+  file: Building | null
+  state: AgentState
+  slot: number
+  spin: number
+  leaving: number
+  gone: boolean
+  sweep: ((at: THREE.Vector3, colour: string) => void) | null
+  t: number
+  size: number
+  id: string
+  body: THREE.Group
+  head: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  face: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  eyes: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
+  needle: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  thigh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  rod: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  lead: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  wood: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  root: THREE.Object3D
+  goal: THREE.Vector3
+  tag: HTMLElement
+  N: THREE.Vector3
+  P: THREE.Vector3
+  H: THREE.Vector3
+  K: THREE.Vector3
+  from: Pose
+  mix: number
+  want: Pose
+  dip: number
+  look: THREE.Vector3
+  gaze: number[]
+  marks: { x: number; z: number; t: number }[]
+  axis: THREE.Vector3
+  key: string | undefined
+  trip: Walk | Leap | null
+  mode: Stance
+  side: number
+  wait: number
+  wrote?: { f: Building; y: number }
+  ring_?: { at: THREE.Vector3; t: number; s: number; fresh: boolean; k?: number } | null
+  bob?: number
+  tilt!: THREE.Vector3 | null
+  path?: { pts: Spot[]; t: number; done?: boolean } | null
+  ny!: number | null
+  reading?: Reading | null
+  reach?: number
+  split?: number
+  dt!: number
+  raise?: number
+  ringSlot!: number
+  nyTo!: number
+  hop!: number
+  nyFrom!: number
+  ticks?: Spot[]
+  grown?: number
+  popped!: boolean
+  left!: THREE.Vector3
+  home!: boolean
+  stale?: number
+  traced!: boolean
+  tied!: string | null
+  rub!: number
+  static kit: { ink: Ink; sound: Sounds; shade: Shade } | null = null // ink, sound and shade, given by works.ts before the first agent
+  constructor(source: unknown, scene: THREE.Scene, colour: string, start: THREE.Vector3, parent: Dividers | null = null) {
     this.scene = scene; this.colour = colour; this.parent = parent; this.file = null; this.state = 'think'; this.slot = 0; this.spin = 0; this.leaving = 0; this.gone = false; this.sweep = null
     this.t = Math.random() * 9; this.size = parent ? 0.72 : 1; this.s = this.size; this.id = 'div' + Math.random().toString(36).slice(2)
     const p = parts(), tint = new THREE.MeshStandardMaterial({ color: new THREE.Color(colour).multiplyScalar(0.55), roughness: 0.36, metalness: 0 })
     this.body = new THREE.Group()
-    const add = (g, m) => { const o = new THREE.Mesh(g, m); o.frustumCulled = false; this.body.add(o); return o }
+    const add = <M extends THREE.Material>(g: THREE.BufferGeometry, m: M) => { const o = new THREE.Mesh(g, m); o.frustumCulled = false; this.body.add(o); return o }
     this.head = add(p.head, BRASS); this.face = add(p.face, PAINT); this.ring = add(p.ring, tint); this.eyes = add(p.eyes, new THREE.MeshBasicMaterial({ color: '#fff8e6', toneMapped: false }))
     this.needle = add(p.needle, BRASS); this.thigh = add(p.thigh, BRASS); this.rod = add(p.rod, BRASS); this.lead = add(p.lead, PAINT); this.wood = add(p.wood, tint)
     scene.add(this.body)
     this.root = new THREE.Object3D(); this.goal = start.clone().setY(0)
-    this.tag = Object.assign(document.createElement('div'), { className: 'tag' }); this.tag.style.setProperty('--c', colour); this.tag.append(document.createElement('b'), document.createElement('span')); document.getElementById('tags').append(this.tag)
+    this.tag = Object.assign(document.createElement('div'), { className: 'tag' }); this.tag.style.setProperty('--c', colour); this.tag.append(document.createElement('b'), document.createElement('span')); document.getElementById('tags')!.append(this.tag)
     const g = this.goal, s = this.s
     this.N = V(g.x - 0.3 * s, 0, g.z); this.P = V(g.x + 0.3 * s, 0, g.z); this.H = V(g.x, LEG * s, g.z); this.K = V(g.x, LEG * s, g.z)
     this.from = { N: V(), P: V(), H: V(), K: V() }; this.mix = 1; this.mixing = 0.25; this.want = { N: V(), P: V(), H: V(), K: V() }
@@ -71,11 +163,11 @@ export class Dividers {
   // ---- where to be
   // others at work on the same file: the one whose pencil is moving comes first
   rank() {
-    const by = this.file.by?.bot, here = [...alive].filter((o) => o.file === this.file && !o.leaving)
+    const by = this.file!.by?.bot as Dividers | undefined, here = [...alive].filter((o) => o.file === this.file && !o.leaving)
     if (by && here.includes(by)) { here.splice(here.indexOf(by), 1); here.unshift(by) }
     return Math.max(0, here.indexOf(this))
   }
-  aim(world) {
+  aim(world: World): Place {
     const f = this.file, open = f && f.shown !== null && f.roll > 0 && !f.rolling
     if (!f?.tower || !f.pos || !world.files.has(f.path)) {
       if (this.parent && !this.parent.gone && !this.parent.leaving) { const p = this.parent.goal, open = !!this.parent.file /* its page is up: keep to the right of it */, k = open || this.slot % 2 ? 1 : -1; return { mode: 'ground', at: V(p.x + k * (1.7 + (open ? this.slot : Math.floor(this.slot / 2)) * 1.3), 0, p.z + 0.9) } }
@@ -88,11 +180,11 @@ export class Dividers {
     if (this.state === 'run') return { mode: 'ground', at: V(f.pos.x + 2.75 + n * 2.4, 0, f.pos.z + 2.3) }
     return { mode: 'ground', at: V(f.pos.x + 3.3 - (n % 2) * 0.2, 0, f.pos.z + 0.6 + n * 1.5) }
   }
-  edge(world, f) { const s = world.size(f), y = f.typing ? world.at(f, f.typing.line).y : this.wrote?.f === f ? this.wrote.y : s.y; return V(f.node.position.x + WIDE / 2 + 0.03, y, f.node.position.z + s.z + 0.03) }
+  edge(world: World, f: Building) { const s = world.size(f), y = f.typing ? world.at(f, f.typing.line).y : this.wrote?.f === f ? this.wrote.y : s.y; return V(f.node.position.x + WIDE / 2 + 0.03, y, f.node.position.z + s.z + 0.03) }
 
   // ---- getting there
-  blend(seconds) { for (const k of 'NPHK') this.from[k].copy(this[k]); this.mix = 0; this.mixing = seconds }
-  start(goal) {
+  blend(seconds: number) { for (const k of 'NPHK' as Iterable<Joint>) this.from[k].copy(this[k]); this.mix = 0; this.mixing = seconds }
+  start(goal: Place) {
     const here = this.mode === 'ground' ? V().lerpVectors(this.fa, this.fb, 0.5) : this.N.clone(), far = Math.hypot(goal.at.x - here.x, goal.at.z - here.z)
     this.key = goal.key; this.goal.copy(goal.at); this.ring_ = null
     if (goal.mode === 'ground' && this.mode === 'ground' && here.y < 0.1 && far < FAR) {
@@ -106,8 +198,8 @@ export class Dividers {
     this.trip = { kind: 'leap', mode: goal.mode, from: here, to: goal.at.clone(), u: 0, prep: 0.2, span: clamp(0.36 + (far + high * 0.6) * 0.02, 0.4, 1.05), far: far + high * 0.5 }
     this.blend(0.16)
   }
-  step(dt) {
-    const t = this.trip, a = this[t.swing], still = t.swing === 'fa' ? this.fb : this.fa, to = t.to[t.at]
+  step(dt: number) {
+    const t = this.trip as Walk, a = this[t.swing], still = t.swing === 'fa' ? this.fb : this.fa, to = t.to[t.at]
     t.u += dt / t.span
     const u = Math.min(1, t.u), e = u < 0.5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2
     const a0 = Math.atan2(t.from.z - still.z, t.from.x - still.x), a1 = Math.atan2(to.z - still.z, to.x - still.x), r0 = Math.hypot(t.from.x - still.x, t.from.z - still.z), r1 = Math.hypot(to.x - still.x, to.z - still.z)
@@ -122,8 +214,8 @@ export class Dividers {
     if (t.at >= t.n) { this.trip = null; this.wide = this.fa.distanceTo(this.fb); return }
     t.swing = t.swing === 'fa' ? 'fb' : 'fa'; t.from = this[t.swing].clone()
   }
-  leap(dt) {
-    const t = this.trip, s = this.s, o = this.want
+  leap(dt: number) {
+    const t = this.trip as Leap, s = this.s, o = this.want
     if (t.prep > 0) { // knees shut, down, and
       t.prep -= dt
       const k = smooth(1 - t.prep / 0.2), c = t.from
@@ -132,7 +224,7 @@ export class Dividers {
       return
     }
     t.u = Math.min(1, t.u + dt / t.span)
-    const u = t.u, a = t.from, b = t.to, wide = t.mode === 'edge' ? 1.4 + Math.max(0, b.x - a.x) * 0.5 : 0 /* round the page, never across it */, high = Math.min(6, 0.7 + t.far * 0.2), at = (q, v) => { v.lerpVectors(a, b, q); if (t.drop) v.y = a.y + (b.y - a.y) * q * q; else v.y += Math.sin(Math.PI * q) * high; v.x += Math.sin(Math.PI * q) * wide; return v }
+    const u = t.u, a = t.from, b = t.to, wide = t.mode === 'edge' ? 1.4 + Math.max(0, b.x - a.x) * 0.5 : 0 /* round the page, never across it */, high = Math.min(6, 0.7 + t.far * 0.2), at = (q: number, v: THREE.Vector3) => { v.lerpVectors(a, b, q); if (t.drop) v.y = a.y + (b.y - a.y) * q * q; else v.y += Math.sin(Math.PI * q) * high; v.x += Math.sin(Math.PI * q) * wide; return v }
     at(u, A1)
     // it leaves points last and lands points first; a long one is worth a somersault
     const go = A2.set(b.x - a.x, 0, b.z - a.z), flat = go.length(); if (flat > 0.01) go.divideScalar(flat); else go.set(1, 0, 0)
@@ -155,8 +247,8 @@ export class Dividers {
   stood() { // on its two points
     const s = this.s, o = this.want, t = this.t
     if (!this.trip) { // open or shut about the middle
-      const wide = this.split > 0 ? 0.6 + (LEG * 1.88 - 0.6) * smooth((1.5 - this.split) / 0.4) * smooth(this.split / 0.3) : this.state === 'done' ? 0.13 : 0.62 + Math.sin(t * 0.8) * 0.2 + Math.sin(t * 2.1) * 0.05
-      this.wide += (wide * s - this.wide) * (1 - Math.exp(-this.dt * (this.split > 0 ? 16 : this.state === 'done' ? 14 : 5)))
+      const wide = this.split! > 0 ? 0.6 + (LEG * 1.88 - 0.6) * smooth((1.5 - this.split!) / 0.4) * smooth(this.split! / 0.3) : this.state === 'done' ? 0.13 : 0.62 + Math.sin(t * 0.8) * 0.2 + Math.sin(t * 2.1) * 0.05
+      this.wide += (wide * s - this.wide) * (1 - Math.exp(-this.dt * (this.split! > 0 ? 16 : this.state === 'done' ? 14 : 5)))
       const m = A1.lerpVectors(this.fa, this.fb, 0.5), d = A2.subVectors(this.fb, this.fa).setY(0); if (d.lengthSq() < 1e-6) d.set(1, 0, 0); d.normalize()
       if (Math.abs(d.x) < 0.98) { const k = Math.sign(d.x) || 1, q = Math.min(1, this.dt * 3); d.x += (k - d.x) * q; d.z *= 1 - q; d.normalize() } // side on to the street, so both legs are seen
       this.fa.copy(m).addScaledVector(d, -this.wide / 2); this.fb.copy(m).addScaledVector(d, this.wide / 2)
@@ -165,7 +257,7 @@ export class Dividers {
     const gap = Math.hypot(o.N.x - o.P.x, o.N.z - o.P.z) / 2, L = LEG * s
     o.H.lerpVectors(o.N, o.P, 0.5); o.H.y = Math.sqrt(Math.max(0.02, L * L - gap * gap)) + (this.bob ?? 0)
     if (this.tilt) o.H.add(this.tilt)
-    if (this.trip || this.split > 0) return
+    if (this.trip || this.split! > 0) return
     if (this.state === 'wait') { // the pencil leg goes up, like a hand, and waves
       const w = Math.sin(t * 7) * 0.13 * s, up = this.raise = (this.raise ?? 0) + (1 - (this.raise ?? 0)) * Math.min(1, this.dt * 7)
       o.H.set(o.N.x + 0.16 * s, LEG * 0.97 * s + Math.abs(Math.sin(t * 3.5)) * 0.05 * s, o.N.z)
@@ -194,9 +286,9 @@ export class Dividers {
     if (!k) return
     if (q.fresh) {
       q.fresh = false; this.ringSlot ||= k.ink.slot()
-      const segs = []
+      const segs: Seg[] = []
       for (let n = 0; n < RINGS; n++) {
-        const R = (0.42 + n * 0.27) * q.s, last = n === RINGS - 1, pt = (d, R_ = R) => [Math.cos(0.6 - d) * R_, 0.02, Math.sin(0.6 - d) * R_]
+        const R = (0.42 + n * 0.27) * q.s, last = n === RINGS - 1, pt = (d: number, R_ = R) => [Math.cos(0.6 - d) * R_, 0.02, Math.sin(0.6 - d) * R_]
         segs.push(...run(Array.from({ length: 41 }, (_, j) => pt((j / 40) * Math.PI * 2)), { from: n / RINGS, to: (n + 0.985) / RINGS, px: last ? 2.4 : 2, colour: last ? this.colour : LOOK.line2 }))
         if (last) for (let j = 0; j < 36; j++) { const u = (n + j / 36) / RINGS, d = (j / 36) * Math.PI * 2; segs.push(seg(pt(d), pt(d, R + (j % 3 ? 0.07 : 0.15) * q.s), { px: 1.2, colour: LOOK.line2, from: u, to: u + 0.01 })) }
       }
@@ -206,8 +298,8 @@ export class Dividers {
     if (this.ringSlot) k.ink.state(this.ringSlot, { drawn: (i + e) / RINGS, alpha: q.t > all ? 1 - (q.t - all) / rest : 1 })
     if (Math.floor(q.t / 0.09) !== q.k) { q.k = Math.floor(q.t / 0.09); if (q.t < all) k.sound.scratch(0.4) }
   }
-  written(world) { // on the edge of the sheet, its pencil leg let out as far as the line being written
-    const f = this.file, s = this.s, o = this.want, e = this.edge(world, f), t = f.typing, live = !!t && t.n >= 0 && f.roll >= 1, y = e.y, foot = Math.max(0.05, y - 0.8 * s)
+  written(world: World) { // on the edge of the sheet, its pencil leg let out as far as the line being written
+    const f = this.file, s = this.s, o = this.want, e = this.edge(world, f!), t = f!.typing, live = !!t && t.n >= 0 && f!.roll >= 1, y = e.y, foot = Math.max(0.05, y - 0.8 * s)
     // the needle stays where it is until the pencil has gone too far from it
     if (this.ny === null || this.ny === undefined) this.ny = this.nyTo = foot
     if (Math.abs(this.nyTo - foot) > 0.36 * s && !(this.hop > 0)) { this.nyFrom = this.ny; this.nyTo = foot; this.hop = 1; Dividers.kit?.sound.tick() }
@@ -217,8 +309,8 @@ export class Dividers {
     this.reach = (this.reach ?? 0) + ((live ? 1 : 0) - (this.reach ?? 0)) * (1 - Math.exp(-this.dt * (live ? 14 : 8)))
     o.H.set(e.x + 0.6 * s, y + 0.5 * s + Math.sin(this.t * 2) * 0.012, e.z + 0.24 * s)
     if (live) {
-      const c = world.at(f, t.line, clamp(t.shown(t.line), 0, 80))
-      this.wrote = { f, y: c.y }
+      const c = world.at(f!, t.line, clamp(t.shown(t.line), 0, 80))
+      this.wrote = { f: f!, y: c.y }
       A1.set(e.x - 0.16 + Math.sin(this.t * 41) * 0.008, c.y - 0.012 + Math.sin(this.t * 53) * 0.02, c.z + 0.012 + Math.max(0, Math.sin(this.t * 27)) * 0.012)
       o.K.set(e.x + 1.0 * s, y - 0.01, e.z + 0.1); o.H.x += Math.sin(this.t * 9) * 0.008 - 0.06
     } else { // the leg hangs beside the page
@@ -229,12 +321,12 @@ export class Dividers {
     o.P.lerpVectors(A2.set(e.x + 0.5 * s, live ? y : A1.y, e.z + 0.16), A1, this.reach)
   }
   readOver() { // down the corner of the building, a line at a time, like a measuring worm
-    const f = this.file, s = this.s, o = this.want, x = f.node.position.x + f.tower.wide / 2 + 0.04, z = f.node.position.z + 0.16, top = f.tower.top * f.grow
+    const f = this.file, s = this.s, o = this.want, x = f!.node.position.x + f!.tower.wide / 2 + 0.04, z = f!.node.position.z + 0.16, top = f!.tower.top * f!.grow
     const r = (this.reading ??= { a: Math.min(top - 0.1, this.goal.y + 0.4 * s), b: Math.min(top - 0.1, this.goal.y + 0.4 * s) - 0.3 * s, k: 0, up: 0, lift: 0 })
     r.k += this.dt
     const pace = 0.18, one = 0.084 * Math.max(1, s * 0.8)
     if (r.up > 0) { // the point behind comes up to the one in front
-      r.up = Math.max(0, r.up - this.dt / 0.24); r.now = r.a0 + (r.b + 0.3 * s - r.a0) * smooth(1 - r.up)
+      r.up = Math.max(0, r.up - this.dt / 0.24); r.now = r.a0! + (r.b + 0.3 * s - r.a0!) * smooth(1 - r.up)
       if (r.up === 0) { r.a = r.b + 0.3 * s; r.k = 0; Dividers.kit?.sound.tick() }
     } else if (r.k > pace) {
       r.k -= pace; r.b0 = r.b; r.b -= one; r.lift = 1
@@ -242,20 +334,20 @@ export class Dividers {
       if (r.b < 0.12) { r.b0 = null; r.a = top - 0.1; r.b = r.a - 0.3 * s; this.ticks = []; this.blend(0.35) } else if (r.a - r.b > 1.15 * s) { r.up = 1; r.a0 = r.now = r.a }
     }
     r.lift = Math.max(0, r.lift - this.dt / 0.13)
-    const ya = r.up > 0 ? r.now : r.a, yb = r.b + (r.b0 ? (r.b0 - r.b) * smooth(r.lift) : 0), gap = Math.abs(ya - yb) / 2
-    o.N.set(x + Math.sin(Math.PI * r.up) * 0.3 * s, ya, z); o.P.set(x + Math.sin(Math.PI * r.lift) * 0.07 * s, yb, z)
-    o.H.set(x + Math.sqrt(Math.max(0.05, (LEG * s * 0.8) ** 2 - gap * gap)), (ya + yb) / 2, z + 0.12)
+    const ya = r.up > 0 ? r.now : r.a, yb = r.b + (r.b0 ? (r.b0 - r.b) * smooth(r.lift) : 0), gap = Math.abs(ya! - yb) / 2
+    o.N.set(x + Math.sin(Math.PI * r.up) * 0.3 * s, ya!, z); o.P.set(x + Math.sin(Math.PI * r.lift) * 0.07 * s, yb, z)
+    o.H.set(x + Math.sqrt(Math.max(0.05, (LEG * s * 0.8) ** 2 - gap * gap)), (ya! + yb) / 2, z + 0.12)
   }
   hatch() { // a helper comes out of the hinge of whoever sends it
     const p = this.parent, s = this.s, o = this.want, t = 1.5 - this.wait, pop = clamp((t - 0.45) / 0.3), back = 1 + 2.7 * (pop - 1) ** 3 + 1.7 * (pop - 1) ** 2, drop = smooth((t - 0.8) / 0.4)
     this.grown = Math.max(0.001, back); this.mode = 'air'; this.mix = 1
     if (pop > 0 && !this.popped) { this.popped = true; Dividers.kit?.sound.click() }
-    o.H.set(p.H.x, p.H.y + 0.3 * p.s + (0.3 + drop * (LEG - 0.2)) * s * back, p.H.z + 0.05)
+    o.H.set(p!.H.x, p!.H.y + 0.3 * p!.s + (0.3 + drop * (LEG - 0.2)) * s * back, p!.H.z + 0.05)
     // its legs are folded up beside the handle, and swing down
     const a = (1 - drop) * 2.85 + drop * 0.2
-    for (const [v, k] of [[o.N, -1], [o.P, 1]]) v.set(o.H.x + k * Math.sin(a) * LEG * s * back, o.H.y - Math.cos(a) * LEG * s * back, o.H.z)
+    for (const [v, k] of [[o.N, -1], [o.P, 1]] as [THREE.Vector3, number][]) v.set(o.H.x + k * Math.sin(a) * LEG * s * back, o.H.y - Math.cos(a) * LEG * s * back, o.H.z)
   }
-  leave(dt) {
+  leave(dt: number) {
     const s = this.s, o = this.want, p = this.parent
     if (!this.left) { this.left = this.H.clone(); this.trip = null; this.path = null; this.ring_ = null; this.mode = 'air'; this.blend(0.15) }
     this.leaving += dt
@@ -264,7 +356,7 @@ export class Dividers {
       const u = smooth(t / 0.72), fold = smooth((t - 0.72) / 0.34), a = 0.08 + fold * 2.75
       A1.copy(p.H).y += (0.3 * p.s + LEG * s) * (1 - fold) + 0.2 * fold
       o.H.lerpVectors(this.left, A1, u); o.H.y += Math.sin(Math.PI * u) * Math.min(6, 1 + this.left.distanceTo(p.H) * 0.16)
-      for (const [v, k] of [[o.N, -1], [o.P, 1]]) v.set(o.H.x + k * Math.sin(a) * LEG * s, o.H.y - Math.cos(a) * LEG * s, o.H.z)
+      for (const [v, k] of [[o.N, -1], [o.P, 1]] as [THREE.Vector3, number][]) v.set(o.H.x + k * Math.sin(a) * LEG * s, o.H.y - Math.cos(a) * LEG * s, o.H.z)
       this.grown = Math.max(0.001, 1 - smooth((t - 1.02) / 0.3))
       if (t > 1.05 && !this.home) { this.home = true; p.dip = 0.8; Dividers.kit?.sound.click() }
     } else { // shut, and lifted away
@@ -274,19 +366,19 @@ export class Dividers {
   }
 
   // ---- marks on the paper
-  prick(at) { if (at.y < 0.3) { this.marks.push({ x: at.x, z: at.z, t: this.t }); if (this.marks.length > 14) this.marks.shift(); this.stale = 9 } }
-  trace(dt) {
+  prick(at: THREE.Vector3) { if (at.y < 0.3) { this.marks.push({ x: at.x, z: at.z, t: this.t }); if (this.marks.length > 14) this.marks.shift(); this.stale = 9 } }
+  trace(dt: number) {
     const k = Dividers.kit
     if (!k) return
     this.stale = (this.stale ?? 0) + dt
     if (this.path?.done) this.path.t += dt
     if (this.stale > 0.12 && (this.marks.length || this.path || this.ticks?.length || this.traced)) {
       this.stale = 0
-      this.marks = this.marks.filter((m) => this.t - m.t < 6); if (this.path?.t > 3.5) this.path = null
+      this.marks = this.marks.filter((m) => this.t - m.t < 6); if (this.path?.t! > 3.5) this.path = null
       if (this.mode !== 'wall') this.ticks = []
-      const segs = [], r = 0.11 * this.s
+      const segs: Seg[] = [], r = 0.11 * this.s
       for (const m of this.marks) for (const d of [1, -1]) segs.push(seg([m.x - r, 0.02, m.z - r * d], [m.x + r, 0.02, m.z + r * d], { px: 1.7 * clamp((6 - this.t + m.t) / 4, 0.05), colour: this.colour }))
-      if (this.path?.pts.length > 1) segs.push(...run(this.path.pts, { px: clamp((3.5 - this.path.t) / 2, 0.05) * 1.5, colour: this.colour, style: STYLE.centre }))
+      if (this.path?.pts.length! > 1) segs.push(...run(this.path!.pts, { px: clamp((3.5 - this.path!.t) / 2, 0.05) * 1.5, colour: this.colour, style: STYLE.centre }))
       this.ticks?.forEach(([x, y, z], i) => segs.push(seg([x + 0.02, y, z - 0.05], [x + (i % 5 ? 0.1 : 0.2), y, z - 0.05], { px: clamp(i / 8, 0.1) * 1.4, colour: this.colour })))
       this.traced = segs.length > 0
       k.ink.set(this.id + ' trace', 0, segs)
@@ -297,7 +389,7 @@ export class Dividers {
       const a = p.goal, b = this.goal, sig = `${a.x.toFixed(1)} ${a.z.toFixed(1)} ${b.x.toFixed(1)} ${b.z.toFixed(1)}`, far = Math.hypot(a.x - b.x, a.z - b.z)
       if (sig !== this.tied) {
         this.tied = sig
-        const d = [(b.x - a.x) / (far || 1), (b.z - a.z) / (far || 1)], at = (l, n = 0) => [a.x + d[0] * l - d[1] * n, 0.02, a.z + d[1] * l + d[0] * n], o = { px: 1.3, colour: this.colour }, segs = far > 1 ? [seg(at(0.4), at(far - 0.4), o)] : []
+        const d = [(b.x - a.x) / (far || 1), (b.z - a.z) / (far || 1)], at = (l: number, n = 0) => [a.x + d[0] * l - d[1] * n, 0.02, a.z + d[1] * l + d[0] * n], o = { px: 1.3, colour: this.colour }, segs = far > 1 ? [seg(at(0.4), at(far - 0.4), o)] : []
         for (let l = 0.4, i = 0; l < far - 0.3 && i < 60; l += Math.max(1, far / 40), i++) segs.push(seg(at(l, -0.12), at(l + 0.12, 0.12), { ...o, px: i % 5 ? 1 : 1.8 }))
         k.ink.set(this.id + ' tie', 0, segs)
       }
@@ -307,7 +399,7 @@ export class Dividers {
   }
 
   // ---- every frame
-  update(dt, world, camera) {
+  update(dt: number, world: World, camera: THREE.PerspectiveCamera) {
     this.dt = dt; this.t += dt; alive.add(this)
     const o = this.want
     this.s += (this.size * (this.mode === 'edge' ? 0.66 : 1) * clamp(camera.position.distanceTo(this.H) / 11.5, 1, 3.3) - this.s) * (1 - Math.exp(-dt * 6))
@@ -325,18 +417,18 @@ export class Dividers {
       else if (this.mode === 'wall' && this.file?.tower) this.readOver()
       else if (this.mode === 'ground' && this.state === 'run') this.circles()
       else if (this.mode === 'ground') this.stood()
-      else for (const q of 'NPHK') o[q].copy(this[q])
+      else for (const q of 'NPHK' as Iterable<Joint>) o[q].copy(this[q])
       if (this.state !== 'run' || this.mode !== 'ground') this.ring_ = null
     }
     if (Number.isNaN(o.K.x)) o.K.lerpVectors(o.H, o.P, 0.52)
     o.H.y -= this.dip * 0.24 * this.s
     this.mix = Math.min(1, this.mix + dt / this.mixing)
     const m = out(this.mix)
-    for (const q of 'NPHK') if (m < 1) this[q].lerpVectors(this.from[q], o[q], m); else this[q].copy(o[q])
+    for (const q of 'NPHK' as Iterable<Joint>) if (m < 1) this[q].lerpVectors(this.from[q], o[q], m); else this[q].copy(o[q])
     this.draw(camera)
     this.trace(dt)
   }
-  draw(camera) {
+  draw(camera: THREE.PerspectiveCamera) {
     const { N, P, H, K } = this, s = this.s * (this.grown ?? 1), dt = this.dt, busy = this.mode === 'edge' && this.file?.typing
     this.body.visible = s > 0.01
     const eye = A1.subVectors(camera.position, H); eye.y *= 0.45; eye.normalize()
@@ -348,11 +440,11 @@ export class Dividers {
     A1.set(H.x + clamp(this.axis.x * 0.35, -0.3, 0.3), H.y + 1, H.z)
     for (const q of [this.face, this.ring, this.eyes]) { q.position.copy(H); q.scale.setScalar(s); stand(q, A1, H, this.look) }
     // eyes: shut for a moment now and then; they follow the pencil, or wander, or look at you
-    const t = this.t, shut = t % 3.7 < 0.12 || (t % 11.3 > 0.3 && t % 11.3 < 0.42), reads = this.mode === 'wall' || busy, tall = shut ? 0.1 : this.state === 'done' ? 0.34 : reads ? 0.72 : this.split > 0 ? 1.3 : 1
+    const t = this.t, shut = t % 3.7 < 0.12 || (t % 11.3 > 0.3 && t % 11.3 < 0.42), reads = this.mode === 'wall' || busy, tall = shut ? 0.1 : this.state === 'done' ? 0.34 : reads ? 0.72 : this.split! > 0 ? 1.3 : 1
     const aim = reads ? [-0.05, -0.035] : this.trip ? [clamp((this.goal.x - H.x) * 0.05, -0.05, 0.05), 0] : this.state === 'think' && t % 8 > 3 ? [Math.sin(t * 0.9) * 0.05, 0.035 + Math.sin(t * 1.7) * 0.02] : [0, 0]
     for (const i of [0, 1]) this.gaze[i] += (aim[i] - this.gaze[i]) * (1 - Math.exp(-dt * 11))
     this.eyes.translateX(this.gaze[0] * s); this.eyes.translateY(this.gaze[1] * s); this.eyes.translateZ(0.076 * s); this.eyes.scale.y = s * tall
-    const leg = (o, a, b) => { stand(o, a, b, this.look); o.position.copy(a); o.scale.set(s, a.distanceTo(b), s) }
+    const leg = (o: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3) => { stand(o, a, b, this.look); o.position.copy(a); o.scale.set(s, a.distanceTo(b), s) }
     leg(this.needle, H, N); leg(this.thigh, H, K)
     const long = K.distanceTo(P), pen = Math.min(PENCIL * s, long * 0.62), slim = s * (1 - 0.3 * clamp((long - 0.9 * s) / (1.2 * s))), grip = A2.subVectors(K, P).normalize().multiplyScalar(pen * 0.94).add(P)
     stand(this.rod, K, P, this.look); this.rod.position.copy(K); this.rod.scale.set(slim, K.distanceTo(grip), slim)

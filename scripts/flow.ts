@@ -1,6 +1,7 @@
 // The first forty seconds as a contact sheet, in real time, with nobody touching anything. npx tsx scripts/flow.ts <page.html> <outdir> [start when the recording reaches this second]
 import { createRequire } from "node:module"; import path from "node:path"; import { pathToFileURL } from "node:url";
-const { chromium } = createRequire(import.meta.url)("../../oper8/node_modules/.pnpm/@playwright+test@1.65.2/node_modules/@playwright/test");
+import type { Playwright } from '../types/playwright.ts'
+const { chromium } = createRequire(import.meta.url)("../../oper8/node_modules/.pnpm/@playwright+test@1.65.2/node_modules/@playwright/test") as Playwright;
 const [page, out, from = 0] = process.argv.slice(2), b = await chromium.launch({ channel: "chromium", args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist"] }), p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 p.on("pageerror", (e) => console.log("ERR", e.message)); await p.goto(pathToFileURL(path.resolve(page)).href); await p.waitForFunction(() => window.ready, null, { timeout: 40000 }); await p.waitForFunction(() => !document.body.classList.contains("opening"));
 if (+from) await p.waitForFunction((n) => tape.t >= n, +from, { timeout: 45000 });

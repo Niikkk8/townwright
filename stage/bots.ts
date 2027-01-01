@@ -3,6 +3,9 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import model from './bot.glb'
 import { WIDE } from './screens.ts'
+import type { World } from './world.ts'
+import type { Building } from './types.ts'
+import type { AgentState } from '../types/protocol.ts'
 
 export const COLOURS = ['#34d399', '#fbbf24', '#60a5fa', '#f472b6', '#a78bfa', '#fb923c']
 const SIZE = 0.78, SPARKS = 26
@@ -12,21 +15,54 @@ export async function loadBot() {
   return (await new GLTFLoader().parseAsync(bytes.buffer, '')).scene
 }
 
-let halo
+let halo: THREE.CanvasTexture | undefined
 const glowMap = () => {
   if (halo) return halo
-  const c = Object.assign(document.createElement('canvas'), { width: 128, height: 128 }), g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64)
+  const c = Object.assign(document.createElement('canvas'), { width: 128, height: 128 }), g = c.getContext('2d')!, r = g.createRadialGradient(64, 64, 0, 64, 64, 64)
   r.addColorStop(0, '#ffffffcc'); r.addColorStop(0.35, '#ffffff44'); r.addColorStop(1, '#ffffff00'); g.fillStyle = r; g.fillRect(0, 0, 128, 128)
   return (halo = new THREE.CanvasTexture(c))
 }
 
 export class Bot {
-  constructor(source, scene, colour, start, parent = null) {
+  rest: THREE.Vector3[]
+  colour: string
+  head: THREE.Object3D
+  hands: THREE.Object3D[]
+  scene: THREE.Scene
+  parent: Bot | null
+  born: number
+  spin: number
+  wait: number
+  root: THREE.Object3D
+  eyes: THREE.Object3D[]
+  ring: THREE.Group
+  edge: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
+  thrust: THREE.Sprite
+  sparks: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>
+  scan: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
+  tag: HTMLElement
+  tether: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>
+  bead: THREE.Sprite
+  from: THREE.Vector3
+  goal: THREE.Vector3
+  u: number
+  span: number
+  state: AgentState
+  file: Building | null
+  t: number
+  yaw: number
+  leaving: number
+  slot!: number
+  age?: number
+  ping?: number
+  sweep?: (at: THREE.Vector3, colour: string) => void
+  gone!: boolean
+  constructor(source: THREE.Object3D, scene: THREE.Scene, colour: string, start: THREE.Vector3, parent: Bot | null = null) {
     this.colour = colour; this.parent = parent; this.born = 0; this.spin = 0; this.wait = parent ? 1.5 : 0
     this.root = source.clone(true); this.root.scale.setScalar(SIZE)
     const light = new THREE.MeshBasicMaterial({ color: colour, toneMapped: false })
-    this.root.traverse((o) => { if (o.isMesh && o.material.name === 'glow') o.material = light })
-    const part = (n) => this.root.getObjectByName(n)
+    this.root.traverse((o) => { if ((o as THREE.Mesh).isMesh && ((o as THREE.Mesh).material as THREE.Material).name === 'glow') (o as THREE.Mesh).material = light })
+    const part = (n: string) => this.root.getObjectByName(n)!
     this.eyes = this.root.getObjectsByProperty('isMesh', true).filter((o) => o.name.startsWith('eye'))
     this.head = part('head'); this.hands = [part('hand_l'), part('hand_r')]
     this.rest = this.hands.map((h) => h.position.clone())
@@ -42,7 +78,7 @@ export class Bot {
     this.tag = Object.assign(document.createElement('div'), { className: 'tag' })
     this.tag.style.setProperty('--c', colour)
     this.tag.append(document.createElement('b'), document.createElement('span'))
-    document.getElementById('tags').append(this.tag)
+    document.getElementById('tags')!.append(this.tag)
     this.tether = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(33 * 3), 3)), new THREE.LineBasicMaterial({ ...additive, map: null, opacity: 0.55 }))
     this.bead = new THREE.Sprite(new THREE.SpriteMaterial({ ...additive })); this.bead.scale.set(0.3, 0.3, 1)
     this.tether.frustumCulled = false
@@ -52,15 +88,15 @@ export class Bot {
     this.from = this.root.position.clone(); this.goal = start.clone(); this.u = 1; this.span = 1
     this.state = 'think'; this.file = null; this.t = Math.random() * 9; this.yaw = 0; this.leaving = 0
   }
-  go(to) {
+  go(to: THREE.Vector3) {
     const moved = to.distanceTo(this.goal)
     this.goal.copy(to)
     if (moved < 1.5) return // close enough to glide, or already on the way there
     this.from.copy(this.root.position); this.u = 0; this.span = Math.min(0.9, 0.3 + this.from.distanceTo(to) * 0.03)
   }
   // where to be: beside the line being worked on, past the right edge, so the code is never covered
-  aim(world) {
-    if (this.wait > 0) { const p = this.parent.root.position; this.go(new THREE.Vector3(p.x - 1.5, p.y + 0.5, p.z + 0.5)); return }
+  aim(world: World) {
+    if (this.wait > 0) { const p = this.parent!.root.position; this.go(new THREE.Vector3(p.x - 1.5, p.y + 0.5, p.z + 0.5)); return }
     const f = this.file
     if (!f) { // nothing to do yet: a helper waits beside its sender, each on its own side
       if (this.parent) { const p = this.parent.goal, side = this.slot % 2 ? 1 : -1; this.go(new THREE.Vector3(p.x + side * (1.2 + Math.floor(this.slot / 2) * 0.9), p.y + 0.4, p.z + 0.5)) }
@@ -71,7 +107,7 @@ export class Bot {
     const p = world.at(f, line), busy = f.typing || this.state === 'write' || this.state === 'read'
     this.go(new THREE.Vector3(f.node.position.x + WIDE / 2 + 0.55, busy ? Math.max(0.2, p.y - 0.5) : 0.35, p.z + 0.35))
   }
-  update(dt, world, camera) {
+  update(dt: number, world: World, camera: THREE.PerspectiveCamera) {
     this.t += dt; this.age = (this.age ?? 0) + dt
     // blinking, and narrowing to read
     const shut = this.t % 3.7 < 0.13 || (this.t % 11.3 > 0.3 && this.t % 11.3 < 0.42)
@@ -118,7 +154,7 @@ export class Bot {
     const tied = !!this.parent && !this.parent.gone && !this.leaving
     this.tether.visible = this.bead.visible = tied
     if (tied) {
-      const a = this.parent.root.position, t = this.tether.geometry.attributes.position, lift = 1 + a.distanceTo(p) * 0.12
+      const a = this.parent!.root.position, t = this.tether.geometry.attributes.position, lift = 1 + a.distanceTo(p) * 0.12
       for (let i = 0; i <= 32; i++) { const u = i / 32; t.setXYZ(i, a.x + (p.x - a.x) * u, a.y + 0.55 + (p.y - a.y) * u + Math.sin(u * Math.PI) * lift, a.z + (p.z - a.z) * u) }
       t.needsUpdate = true
       const k = Math.floor(((this.t * 0.7) % 1) * 32)
@@ -126,7 +162,7 @@ export class Bot {
     }
     this.sparks.visible = writing
     if (writing) {
-      const f = this.file, line = f.typing.line, end = world.at(f, line, Math.min(f.typing.shown(line), 80))
+      const f = this.file, line = f!.typing!.line, end = world.at(f!, line, Math.min(f!.typing!.shown(line), 80))
       const start = new THREE.Vector3(p.x - 0.2, p.y + 0.34, p.z), a = this.sparks.geometry.attributes.position
       for (let i = 0; i < SPARKS; i++) {
         const u = (i / SPARKS + this.t * 1.6) % 1
@@ -135,7 +171,7 @@ export class Bot {
       a.needsUpdate = true
     }
     this.scan.visible = this.state === 'read' && !!this.file && !moving
-    if (this.scan.visible) { const f = this.file, top = world.top(f); this.scan.position.set(f.node.position.x, top - ((this.t * 0.55) % 1) * (top - 0.3), f.node.position.z + 0.08) }
+    if (this.scan.visible) { const f = this.file, top = world.top(f!); this.scan.position.set(f!.node.position.x, top - ((this.t * 0.55) % 1) * (top - 0.3), f!.node.position.z + 0.08) }
   }
   dispose() {
     for (const o of [this.root, this.ring, this.thrust, this.sparks, this.scan, this.tether, this.bead]) this.scene.remove(o)

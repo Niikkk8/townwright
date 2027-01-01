@@ -1,8 +1,27 @@
 // A few synthesised sounds, silent until asked for.
 import { LOOK } from './look.ts'
-export function sounds() {
-  let ctx = null, on = false, last = 0, hiss = null
-  const tone = (freq, to, length, gain, type = 'sine', delay = 0) => {
+export type Sounds = { toggle(): boolean } & Office // outside the drawing only the first few are there
+interface Office {
+  bell(): void
+  key(): void
+  split(): void
+  create(): void
+  pulse(): void
+  home(): void
+  // the drawing only
+  scratch(loud?: number): void
+  tick(loud?: number): void
+  click(delay?: number): void
+  hop(): void
+  rustle(): void
+  thud(): void
+  rub(): void
+  creak(): void
+  strike(): void
+}
+export function sounds(): Sounds {
+  let ctx: AudioContext = null!, on = false, last = 0, hiss: AudioBuffer | null = null // no context until somebody asks for sound
+  const tone = (freq: number, to: number, length: number, gain: number, type: OscillatorType = 'sine', delay = 0) => {
     if (!on) return
     const t = ctx.currentTime + delay, o = ctx.createOscillator(), g = ctx.createGain()
     o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(to, t + length)
@@ -10,7 +29,7 @@ export function sounds() {
     o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + length + 0.02)
   }
   // paper, graphite and rubber are all noise through a filter
-  const rub = (freq, to, length, gain, q = 1, delay = 0, attack = 0.2) => {
+  const rub = (freq: number, to: number, length: number, gain: number, q = 1, delay = 0, attack = 0.2) => {
     if (!on) return
     if (!hiss) { hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1 }
     const t = ctx.currentTime + delay, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain()
@@ -18,7 +37,7 @@ export function sounds() {
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + length * attack); g.gain.linearRampToValueAtTime(0.0001, t + length)
     s.connect(f).connect(g).connect(ctx.destination); s.start(t, Math.random() * 0.9); s.stop(t + length + 0.02)
   }
-  const often = (ms) => { const now = performance.now(); if (now - last < ms) return true; last = now; return false }
+  const often = (ms: number) => { const now = performance.now(); if (now - last < ms) return true; last = now; return false }
   const bell = () => { tone(1318, 1316, 0.9, 0.09); tone(1976, 1974, 0.7, 0.04); tone(1047, 1046, 1.1, 0.08, 'sine', 0.22) } // somebody needs you
   const plain = {
     bell,
@@ -46,5 +65,5 @@ export function sounds() {
     creak() { for (let i = 0; i < 5; i++) tone(120 + Math.random() * 90, 70 + Math.random() * 50, 0.16, 0.05, 'sawtooth', i * 0.2 + Math.random() * 0.06); rub(300, 160, 1.1, 0.08, 2) },
     strike() { rub(3000, 4600, 0.16, 0.08, 1.3) },
   }
-  return { toggle() { ctx ??= new AudioContext(); ctx.resume(); on = !on; return on }, ...(LOOK.draft ? office : plain) }
+  return { toggle() { ctx ??= new AudioContext(); ctx.resume(); on = !on; return on }, ...(LOOK.draft ? office : plain as typeof office) }
 }

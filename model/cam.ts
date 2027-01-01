@@ -3,13 +3,43 @@ import * as THREE from 'three'
 import { clamp, io } from './life.ts'
 import { uni } from './light.ts'
 import { CELL, LH } from './plan.ts'
+import type { Town } from './town.ts'
+import type { Agent } from './life.ts'
+import type { House, View, Visit } from './types.ts'
 const V = new THREE.Vector3()
-const spring = (x, v, to, T, dt) => { const w = 2 / T, k = w * dt, e = 1 / (1 + k + 0.48 * k * k + 0.235 * k ** 3), c = x - to, q = (v + w * c) * dt; return [to + (c + q) * e, (v - w * q) * e] }
+const spring = (x: number, v: number, to: number, T: number, dt: number): [x: number, v: number] => { const w = 2 / T, k = w * dt, e = 1 / (1 + k + 0.48 * k * k + 0.235 * k ** 3), c = x - to, q = (v + w * c) * dt; return [to + (c + q) * e, (v - w * q) * e] }
 export class Cam {
-  constructor(cam, town) { this.cam = cam; this.town = town; this.mode = 'map'; this.p = new THREE.Vector3(0, 90, 150); this.t = new THREE.Vector3(); this.pv = new THREE.Vector3(); this.tv = new THREE.Vector3(); this.az = 0.14; this.el = 0.86; this.zoom = 1; this.keys = new Set(); this.yaw = 0; this.pitch = 0; this.side = 0; this.lag = 2.2; this.age = 0 }
-  set(m) { if (m === this.mode) return; this.yv = this.hv = 0; if (m === 'free') this.pv.multiplyScalar(0.3); this.mode = m; this.age = 0; this.visit = null }
-  map(dt, P, T) { this.sway = (this.sway ?? 0) + dt; const P0 = this.town.plan, az = this.az + Math.sin(this.sway * 0.09) * 0.16, s = this.back(0, 0, P0.w, P0.d, az, this.el, 0) * this.zoom; P.set(Math.sin(az) * Math.cos(this.el) * s, Math.sin(this.el) * s, Math.cos(az) * Math.cos(this.el) * s); T.set(0, 0, 0); return 2.4 } // sways, never goes behind: the names face south
-  follow(dt, P, T) {
+  zoom: number
+  cam: THREE.PerspectiveCamera
+  town: Town
+  mode: View
+  p: THREE.Vector3
+  t: THREE.Vector3
+  pv: THREE.Vector3
+  tv: THREE.Vector3
+  az: number
+  el: number
+  keys: Set<string>
+  yaw: number
+  pitch: number
+  side: number
+  lag: number
+  age: number
+  yv?: number
+  hv?: number
+  visit?: Visit | null
+  sway?: number
+  fovTo?: number
+  who!: Agent | null
+  head?: THREE.Vector3 | null
+  room?: number
+  stick?: { x: number; y: number }
+  boost?: number
+  cut!: boolean
+  constructor(cam: THREE.PerspectiveCamera, town: Town) { this.cam = cam; this.town = town; this.mode = 'map'; this.p = new THREE.Vector3(0, 90, 150); this.t = new THREE.Vector3(); this.pv = new THREE.Vector3(); this.tv = new THREE.Vector3(); this.az = 0.14; this.el = 0.86; this.zoom = 1; this.keys = new Set(); this.yaw = 0; this.pitch = 0; this.side = 0; this.lag = 2.2; this.age = 0 }
+  set(m: View) { if (m === this.mode) return; this.yv = this.hv = 0; if (m === 'free') this.pv.multiplyScalar(0.3); this.mode = m; this.age = 0; this.visit = null }
+  map(dt: number, P: THREE.Vector3, T: THREE.Vector3) { this.sway = (this.sway ?? 0) + dt; const P0 = this.town.plan, az = this.az + Math.sin(this.sway * 0.09) * 0.16, s = this.back(0, 0, P0.w, P0.d, az, this.el, 0) * this.zoom; P.set(Math.sin(az) * Math.cos(this.el) * s, Math.sin(this.el) * s, Math.cos(az) * Math.cos(this.el) * s); T.set(0, 0, 0); return 2.4 } // sways, never goes behind: the names face south
+  follow(dt: number, P: THREE.Vector3, T: THREE.Vector3) {
     this.fovTo = 0
     const a = this.who, town = this.town; if (!a) return this.map(dt, P, T)
     if (a.fly && a.fly.t < 0.72) { // ride behind and above, look where it is going
@@ -26,12 +56,12 @@ export class Cam {
     uni.clear.value = 6.5; this.side += dt; const sway = Math.sin(this.side * 0.22) * 0.35, x = L.x + (r?.x ?? 0.3) + wide / 2 + (tallScreen ? 0 : 0.5), y = L.y + (r?.y ?? 0.6), z = L.z + (r?.z ?? 0)
     P.set(x + sway, Math.max(y + 0.75, L.y + 1.4), z + far); T.set(x + sway * 0.3, Math.max(y + 0.25, L.y + 0.9), z); return 1.1
   }
-  back(cx, cz, w, d, az, el, tall) { // how far to stand back so a whole rectangle of ground is in the picture
+  back(cx: number, cz: number, w: number, d: number, az: number, el: number, tall: number) { // how far to stand back so a whole rectangle of ground is in the picture
     const v = Math.tan(((this.cam.aspect < 1 ? 50 : 38) * Math.PI) / 360), th = v * (this.room ?? this.cam.aspect) * 0.95, sa = Math.sin(az), ca = Math.cos(az), se = Math.sin(el), ce = Math.cos(el); let s = 8
     for (const x of [-w / 2, w / 2]) for (const z of [-d / 2, d / 2]) for (const y of [0, tall]) { const deep = x * sa * ce + y * se + z * ca * ce, side = x * ca - z * sa, up = y * ce - (x * sa + z * ca) * se; s = Math.max(s, Math.abs(side) / th + deep, up / (v * 0.86) + deep, -up / (v * 0.8) + deep) } return s }
-  visitAt(P, T) { if (this.visit.n) { const n = this.visit.n, az = 0.12, el = 0.66, s = this.back(0, 0, n.w + 4, n.d + 6, az, el, 4); T.set(n.x + n.w / 2, n.y, n.z - n.d / 2); P.set(T.x + Math.sin(az) * Math.cos(el) * s, T.y + Math.sin(el) * s, T.z + Math.cos(az) * Math.cos(el) * s); return 2 }
-    const { b, y } = this.visit, L = b.lot; P.set(L.x + 1.1, L.y + y + 0.5, L.z + 6.4 * clamp(1.35 / this.cam.aspect, 1, 2.1)); T.set(L.x + 2.6, L.y + y, L.z); return 1.3 }
-  update(dt) {
+  visitAt(P: THREE.Vector3, T: THREE.Vector3) { if (this.visit!.n) { const n = this.visit!.n, az = 0.12, el = 0.66, s = this.back(0, 0, n.w + 4, n.d + 6, az, el, 4); T.set(n.x + n.w / 2, n.y, n.z - n.d / 2); P.set(T.x + Math.sin(az) * Math.cos(el) * s, T.y + Math.sin(el) * s, T.z + Math.cos(az) * Math.cos(el) * s); return 2 }
+    const { b, y } = this.visit as { b: House; y: number }, L = b.lot; P.set(L.x + 1.1, L.y + y + 0.5, L.z + 6.4 * clamp(1.35 / this.cam.aspect, 1, 2.1)); T.set(L.x + 2.6, L.y + y, L.z); return 1.3 }
+  update(dt: number) {
     uni.clear.value = 0
     const { cam, town } = this; this.age += dt
     if (this.mode === 'free') {
@@ -50,7 +80,7 @@ export class Cam {
     // clear the roofs between here and there
     const ahead = town.roofAt(this.p.x + this.pv.x * 0.3, this.p.z + this.pv.z * 0.3, 0.6), here = town.roofAt(P.x, P.z, 0.35), gap = Math.hypot(P.x - this.p.x, P.z - this.p.z); if (here + 0.7 > P.y) P.y = here + 0.7; if (gap > 3 && ahead + 1 > P.y) P.y = ahead + 1
     if (gap > 9) for (const s of [3, 7, 12]) P.y = Math.max(P.y, town.roofAt(this.p.x + ((P.x - this.p.x) * s) / gap, this.p.z + ((P.z - this.p.z) * s) / gap, 0.8) + 3.2)
-    for (const k of ['x', 'y', 'z']) [this.p[k], this.pv[k]] = spring(this.p[k], this.pv[k], P[k], this.lag * (this.mode !== 'follow' ? 1 : k !== 'y' ? 0.92 - 0.42 * clamp((30 - gap) / 25) : P.y > this.p.y ? 0.55 : gap < 9 ? 0.55 : 0.92), dt)
+    for (const k of ['x', 'y', 'z'] as const) [this.p[k], this.pv[k]] = spring(this.p[k], this.pv[k], P[k], this.lag * (this.mode !== 'follow' ? 1 : k !== 'y' ? 0.92 - 0.42 * clamp((30 - gap) / 25) : P.y > this.p.y ? 0.55 : gap < 9 ? 0.55 : 0.92), dt)
     // turn the head instead of chasing a point: near the end of a flight it already looks the way it will stand
     const near = 1 - clamp((Math.hypot(P.x - this.p.x, P.z - this.p.z) - 2) / 22), a = V.copy(T).sub(this.p).normalize().clone(), z = V.copy(T).sub(P).normalize(); a.x += (z.x - a.x) * near; a.z += (z.z - a.z) * near; a.normalize() // heading settles by ground distance, so a drop never turns to face the sea
     if (this.mode === 'follow' && !this.visit && gap > 9) a.y = Math.min(a.y, -0.46 * clamp((gap - 9) / 14)) // on the way across town, look down at it

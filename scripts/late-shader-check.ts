@@ -1,11 +1,12 @@
 // Every shader must be ready before the city shows: one compiled later freezes the picture (over a second in Firefox).
 // Plays a recording through in each look and lists programs that were made after the start. npx tsx scripts/late-shader-check.ts <page.html> [look]
 import { createRequire } from "node:module"; import path from "node:path"; import { pathToFileURL } from "node:url";
-const { chromium } = createRequire(import.meta.url)("../../oper8/node_modules/.pnpm/@playwright+test@1.65.2/node_modules/@playwright/test");
+import type { Playwright } from '../types/playwright.ts'
+const { chromium } = createRequire(import.meta.url)("../../oper8/node_modules/.pnpm/@playwright+test@1.65.2/node_modules/@playwright/test") as Playwright;
 const b = await chromium.launch({ channel: "chromium", args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist"] }), p = await b.newPage({ viewport: { width: 900, height: 500 } }), look = +(process.argv[3] ?? 1);
-await p.addInitScript(() => { const G = WebGL2RenderingContext.prototype, o = G.linkProgram, s = G.shaderSource; window.P_ = []; const src = new WeakMap(), at = G.attachShader, has = new WeakMap(); G.shaderSource = function (x, t) { src.set(x, t); return s.call(this, x, t) }; G.attachShader = function (q, x) { has.set(q, [...(has.get(q) ?? []), src.get(x)]); return at.call(this, q, x) }; G.linkProgram = function (q) { P_.push({ at: window.mark_ ?? "loading", src: has.get(q) }); return o.call(this, q) } });
+await p.addInitScript(() => { const G = WebGL2RenderingContext.prototype, o = G.linkProgram, s = G.shaderSource; window.P_ = []; const src = new WeakMap<WebGLShader, string>(), at = G.attachShader, has = new WeakMap<WebGLProgram, string[]>(); G.shaderSource = function (x, t) { src.set(x, t); return s.call(this, x, t) }; G.attachShader = function (q, x) { has.set(q, [...(has.get(q) ?? []), src.get(x)!]); return at.call(this, q, x) }; G.linkProgram = function (q) { P_.push({ at: window.mark_ ?? "loading", src: has.get(q)! }); return o.call(this, q) } });
 await p.goto(pathToFileURL(path.resolve(process.argv[2])).href + "#still"); await p.waitForFunction(() => window.ready, null, { timeout: 40000 }); await p.evaluate((l) => { stopTune(); world(l); forceRes(0.45); for (let i = 0; i < 5; i++) frame(1 / 30) }, look);
-const step = (name, fn) => p.evaluate(([name, fn]) => { mark_ = name; new Function(fn)() }, [name, fn]);
+const step = (name: string, fn: string) => p.evaluate(([name, fn]) => { mark_ = name; new Function(fn)() }, [name, fn] as [string, string]);
 await step("open a file", "go(files.find((f) => !f.plot && f.n > 100)); for (let i = 0; i < 40; i++) frame(1/30); shut()");
 await step("playing", "seekTo(0.02); setFollow(true); tape.playing = true; for (let i = 0; i < 1500 && tape.playing; i++) frame(1/20)");
 await step("knock down", "const f = files.filter((q) => !q.plot).sort((a, b) => b.usedBy.length - a.usedBy.length)[0]; knock(f); for (let i = 0; i < 200; i++) frame(1/30); mend(); for (let i = 0; i < 20; i++) frame(1/30)");

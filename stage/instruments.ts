@@ -6,25 +6,25 @@ import { LOOK } from './look.ts'
 import { rgb } from './ink.ts'
 
 export const CALM = !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-export const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v))
-export const smooth = (u) => { u = clamp(u); return u * u * (3 - 2 * u) }
-export const out = (u) => 1 - (1 - clamp(u)) ** 3
+export const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v))
+export const smooth = (u: number) => { u = clamp(u); return u * u * (3 - 2 * u) }
+export const out = (u: number) => 1 - (1 - clamp(u)) ** 3
 
 // ---- shapes: every part is painted by vertex, so an instrument is one or two meshes
 export const BRASS = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.88, roughness: 0.27 })
 export const PAINT = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.42 })
-export const paint = (g, hex) => {
-  const p = g.index ? g.toNonIndexed() : g, c = new THREE.Color(hex), n = p.attributes.position.count, a = new Float32Array(n * 3)
+export const paint = (g: THREE.BufferGeometry, hex: string) => {
+  const p = g.index ? g.toNonIndexed() : g, c = new THREE.Color(hex), n = p.attributes.position!.count, a = new Float32Array(n * 3)
   for (let i = 0; i < n; i++) c.toArray(a, i * 3)
   p.setAttribute('color', new THREE.BufferAttribute(a, 3)); p.deleteAttribute('uv')
   return p
 }
-export const weld = (...parts) => mergeGeometries(parts)
-export const lathe = (points, n = 28) => new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), n)
+export const weld = (...parts: THREE.BufferGeometry[]) => mergeGeometries(parts)
+export const lathe = (points: [r: number, y: number][], n = 28) => new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), n)
 const GOLD = '#d3a24a', GOLD2 = '#a87a30', STEEL = '#d7dde4'
 export { GOLD, GOLD2, STEEL }
 
-let kit
+let kit: { stamp: THREE.BufferGeometry; eraser: THREE.BufferGeometry; pencil: THREE.BufferGeometry } | undefined
 export const shapes = () => (kit ??= {
   // a wooden stamp: rubber, block, brass collar, turned handle. Its rubber is 1 by 0.5 and it stands on y = 0
   stamp: weld(
@@ -55,7 +55,10 @@ export const shapes = () => (kit ??= {
 // ---- shadows on the paper, all of them in one draw. Things ask for one each frame; it is what gives them weight.
 const DARK = { room: 160, wide: 8 }
 export class Shade {
-  constructor(scene) {
+  data: THREE.InstancedInterleavedBuffer
+  mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
+  n: number
+  constructor(scene: THREE.Scene) {
     const g = new THREE.InstancedBufferGeometry()
     g.setIndex([0, 1, 2, 2, 1, 3]); g.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 0, 1, 0, 1, -1, 0, 1, 1, 0], 3))
     this.data = new THREE.InstancedInterleavedBuffer(new Float32Array(DARK.room * DARK.wide), DARK.wide, 1).setUsage(THREE.DynamicDrawUsage)
@@ -73,7 +76,7 @@ void main(){ float d = length(vec2(q.x - clamp(q.x, 0., k.x), q.y)) / k.y, a = s
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 2; this.n = 0; scene.add(this.mesh)
   }
   // the shadow of a rod from a to b (points in the world), lit from the upper left like the buildings
-  rod(a, b, width, dark = 0.6) {
+  rod(a: THREE.Vector3, b: THREE.Vector3, width: number, dark = 0.6) {
     if (this.n >= DARK.room) return
     const high = Math.max(0, Math.min(a.y, b.y)), o = this.n++ * DARK.wide, k = this.data.array
     k[o] = a.x + a.y * 0.42; k[o + 1] = a.z - a.y * 0.3; k[o + 2] = b.x + b.y * 0.42; k[o + 3] = b.z - b.y * 0.3
@@ -82,22 +85,40 @@ void main(){ float d = length(vec2(q.x - clamp(q.x, 0., k.x), q.y)) / k.y, a = s
   flush() { this.mesh.geometry.instanceCount = this.n; this.mesh.visible = this.n > 0; if (this.n) this.data.needsUpdate = true; this.n = 0 }
 }
 
+interface Crumb {
+  life: number
+  x: number
+  y: number
+  z: number
+  vx: number
+  vy: number
+  vz: number
+  rx: number
+  ry: number
+  spin: number
+  size: number
+  lying?: boolean
+}
 // ---- what a rubber leaves: 240 bits that fall, bounce once and lie on the paper for a while
 const M = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), E = new THREE.Euler(), C = new THREE.Color()
 export class Crumbs {
-  constructor(scene, n = 240) {
-    this.list = Array.from({ length: n }, () => ({ life: 0 })); this.next = 0; this.alive = false
+  list: Crumb[]
+  next: number
+  alive: boolean
+  mesh: THREE.InstancedMesh
+  constructor(scene: THREE.Scene, n = 240) {
+    this.list = Array.from({ length: n }, () => ({ life: 0 } as Crumb)); this.next = 0; this.alive = false
     this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0).scale(1, 0.5, 0.62), new THREE.MeshStandardMaterial({ roughness: 0.9 }), n)
     this.mesh.frustumCulled = false; this.mesh.visible = false
     M.makeScale(0, 0, 0); for (let i = 0; i < n; i++) { this.mesh.setMatrixAt(i, M); this.mesh.setColorAt(i, C.set('#fff')) }
     scene.add(this.mesh)
   }
-  drop(at, push, colour, size) {
+  drop(at: THREE.Vector3, push: THREE.Vector3, colour: string, size: number) {
     const i = this.next, c = this.list[i]; this.next = (i + 1) % this.list.length
     Object.assign(c, { x: at.x, y: at.y, z: at.z, vx: push.x, vy: push.y, vz: push.z, size, life: 8 + Math.random() * 1.5, rx: Math.random() * 6, ry: Math.random() * 6, spin: 6 + Math.random() * 9 })
-    this.mesh.setColorAt(i, C.set(colour)); this.mesh.instanceColor.needsUpdate = true; this.alive = true
+    this.mesh.setColorAt(i, C.set(colour)); this.mesh.instanceColor!.needsUpdate = true; this.alive = true
   }
-  update(dt) {
+  update(dt: number) {
     if (!this.alive) return
     let any = false
     this.list.forEach((c, i) => {
@@ -116,17 +137,26 @@ export class Crumbs {
   clear() { for (const c of this.list) { c.life = 0; c.lying = false } this.mesh.visible = this.alive = false }
 }
 
+export type PrintRow = [text: string, tall: number]
+/** Where a stamp comes down: its middle, width, turn and ink. */
+export interface Print { x: number; z: number; w: number; yaw?: number; colour: string }
 // ---- what a stamp leaves. One picture holds 32 of them, one draw shows them; the oldest is given up for the 33rd.
-const CELL = [512, 256], GRID = [4, 8], ROOM = 32, WIDE = 12
+const CELL = [512, 256] as const, GRID = [4, 8] as const, ROOM = 32, WIDE = 12
 export class Prints {
-  constructor(scene, renderer) {
+  renderer: THREE.WebGLRenderer
+  keys: Map<string, number>
+  next: number
+  map: THREE.Texture
+  data: THREE.InstancedInterleavedBuffer
+  mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
+  constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     this.renderer = renderer; this.keys = new Map(); this.next = 0
     this.map = new THREE.CanvasTexture(Object.assign(document.createElement('canvas'), { width: CELL[0] * GRID[0], height: CELL[1] * GRID[1] }))
     this.map.anisotropy = 8; renderer.initTexture(this.map)
     const g = new THREE.InstancedBufferGeometry()
     g.setIndex([0, 1, 2, 2, 1, 3]); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0], 3))
     this.data = new THREE.InstancedInterleavedBuffer(new Float32Array(ROOM * WIDE), WIDE, 1).setUsage(THREE.DynamicDrawUsage)
-    let at = 0; for (const [name, n] of [['at', 4], ['size', 4], ['hue', 4]]) { g.setAttribute(name, new THREE.InterleavedBufferAttribute(this.data, n, at)); at += n }
+    let at = 0; for (const [name, n] of [['at', 4], ['size', 4], ['hue', 4]] as const) { g.setAttribute(name, new THREE.InterleavedBufferAttribute(this.data, n, at)); at += n }
     g.instanceCount = 0
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { map: { value: this.map } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: `
 attribute vec4 at, size, hue; varying vec2 u, w; flat varying vec4 c;
@@ -148,10 +178,10 @@ void main(){ // rubber never prints evenly: thin patches, and specks it missed
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 4; this.mesh.visible = false; scene.add(this.mesh)
   }
   // rows: [[text, height in the cell], ...] one under the other inside a double border
-  put(key, rows, { x, z, w, yaw = 0, colour }) {
+  put(key: string, rows: PrintRow[], { x, z, w, yaw = 0, colour }: Print) {
     let i = this.keys.get(key)
     if (i === undefined) { i = this.next; this.next = (i + 1) % ROOM; for (const [k, v] of this.keys) if (v === i) this.keys.delete(k); this.keys.set(key, i) }
-    const c = Object.assign(document.createElement('canvas'), { width: CELL[0], height: CELL[1] }), g = c.getContext('2d')
+    const c = Object.assign(document.createElement('canvas'), { width: CELL[0], height: CELL[1] }), g = c.getContext('2d')!
     g.strokeStyle = g.fillStyle = '#fff'; g.lineJoin = 'round'
     g.lineWidth = 11; g.beginPath(); g.roundRect(12, 12, CELL[0] - 24, CELL[1] - 24, 20); g.stroke()
     g.lineWidth = 4; g.beginPath(); g.roundRect(27, 27, CELL[0] - 54, CELL[1] - 54, 10); g.stroke()
@@ -168,14 +198,17 @@ void main(){ // rubber never prints evenly: thin patches, and specks it missed
     this.data.array.set([x, 0.03, z, yaw, w, w / 2, i, 0, ...rgb(colour), 0.5 + (i % 17) / 40], i * WIDE)
     this.sent()
   }
-  drop(key) { const i = this.keys.get(key); if (i === undefined) return; this.data.array[i * WIDE + 11] = 0; this.keys.delete(key); this.sent() }
+  drop(key: string) { const i = this.keys.get(key); if (i === undefined) return; this.data.array[i * WIDE + 11] = 0; this.keys.delete(key); this.sent() }
   sent() { this.data.needsUpdate = true; this.mesh.geometry.instanceCount = ROOM; this.mesh.visible = this.keys.size > 0 }
   clear() { this.data.array.fill(0); this.keys.clear(); this.next = 0; this.sent() }
 }
 
+export type Tool = THREE.Mesh & { moved?: boolean }
 // ---- things that come down, do one job and go. Each keeps a few bodies and lends them out.
 export class Pool {
-  constructor(scene, shape, n) { this.free = []; this.all = Array.from({ length: n }, () => { const m = new THREE.Mesh(shape, PAINT); m.visible = false; m.frustumCulled = false; scene.add(m); this.free.push(m); return m }) }
+  free: Tool[]
+  all: Tool[]
+  constructor(scene: THREE.Scene, shape: THREE.BufferGeometry, n: number) { this.free = []; this.all = Array.from({ length: n }, () => { const m = new THREE.Mesh(shape, PAINT); m.visible = false; m.frustumCulled = false; scene.add(m); this.free.push(m); return m }) }
   take() { const m = this.free.pop(); if (m) { m.visible = true; m.rotation.set(0, 0, 0) } return m ?? null }
-  give(m) { if (m && !this.free.includes(m)) { m.visible = false; this.free.push(m) } }
+  give(m: Tool | null | undefined) { if (m && !this.free.includes(m)) { m.visible = false; this.free.push(m) } }
 }

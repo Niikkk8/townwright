@@ -6,41 +6,44 @@ import { LOOK } from './look.ts'
 import { STYLE, rgb, run, seg } from './ink.ts'
 import { TEST } from './facts.ts'
 import { WIDE } from './screens.ts'
+import type { World } from './world.ts'
+import type { Links } from './links.ts'
+import type { Building, Ctx, Listeners, Road, Seg, Spot } from './types.ts'
 
 const WALKERS = 22, INSPECTORS = 4, SURVEYORS = 5, TRAMS = 8, FEW = 10 // fewer imports than FEW: no traffic at all
 const RATE = 8, TALL = 0.95, PX = 30, TRAM_PX = 21, MOST = 2.4 // steps a second; a person's height; never smaller than this on the screen, up to MOST times life size
 const CW = 128, CH = 144, UNIT = 122, COLS = 12, KINDS = 6, FOOT = 9 // the picture of everybody: a cell, a unit in it, poses across, people down
 const STAND = 8, PLAN = 9, POINT = 11, INSPECTOR = 4, SURVEYOR = 5
-const TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), pick = (list) => list[Math.floor(Math.random() * list.length)]
+const TAU = Math.PI * 2, clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v)), pick = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)]
 
 // ---- the people. Drawn once, when the page opens, on four sheets: ink, body, what they carry, and the gap kept clear around them
 function figures() {
-  const sheets = [0, 1, 2, 3].map(() => { const g = Object.assign(document.createElement('canvas'), { width: CW * COLS, height: CH * KINDS }).getContext('2d', { willReadFrequently: true }); g.fillStyle = '#000'; g.fillRect(0, 0, CW * COLS, CH * KINDS); g.lineJoin = g.lineCap = 'round'; return g })
+  const sheets = [0, 1, 2, 3].map(() => { const g = Object.assign(document.createElement('canvas'), { width: CW * COLS, height: CH * KINDS }).getContext('2d', { willReadFrequently: true }); g!.fillStyle = '#000'; g!.fillRect(0, 0, CW * COLS, CH * KINDS); g!.lineJoin = g!.lineCap = 'round'; return g })
   const [ink, body, prop, halo] = sheets, T = 3.4 // the width of a line
   let ox = 0, oy = 0
-  const trace = (g, pts, shut) => { g.beginPath(); pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](ox + x * UNIT, oy - y * UNIT)); if (shut) g.closePath() }
-  const stroke = (g, w, c) => { g.lineWidth = w; g.strokeStyle = c; g.stroke() }, flood = (g, c) => { g.fillStyle = c; g.fill() }
+  const trace = (g: CanvasRenderingContext2D, pts: Spot[], shut?: boolean) => { g.beginPath(); pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](ox + x * UNIT, oy - y * UNIT)); if (shut) g.closePath() }
+  const stroke = (g: CanvasRenderingContext2D, w: number, c: string) => { g.lineWidth = w; g.strokeStyle = c; g.stroke() }, flood = (g: CanvasRenderingContext2D, c: string) => { g.fillStyle = c; g.fill() }
   // one part of somebody, in front of whatever was drawn before. w: how thick, for an arm or a leg. held: it is a thing, not a person
-  const limb = (pts, w, held = false) => { const n = w * UNIT; for (const g of sheets) trace(g, pts); stroke(ink, n + T * 2, '#fff'); stroke(ink, n, '#000'); stroke(body, n + T * 2, '#fff'); stroke(prop, n + T * 2, held ? '#fff' : '#000'); stroke(halo, n + T * 2 + 9, '#fff') }
-  const part = (pts, held = false) => { for (const g of sheets) trace(g, pts, true); flood(ink, '#000'); stroke(ink, T, '#fff'); flood(body, '#fff'); stroke(body, T, '#fff'); flood(prop, held ? '#fff' : '#000'); stroke(prop, T, held ? '#fff' : '#000'); flood(halo, '#fff'); stroke(halo, T + 9, '#fff') }
-  const mark = (pts, w = T * 0.8) => { trace(ink, pts); stroke(ink, w, '#fff') }
-  const disc = (x, y, r, a = 0, b = TAU) => Array.from({ length: 19 }, (_, i) => [x + Math.cos(a + ((b - a) * i) / 18) * r, y + Math.sin(a + ((b - a) * i) / 18) * r])
+  const limb = (pts: Spot[], w: number, held = false) => { const n = w * UNIT; for (const g of sheets) trace(g!, pts); stroke(ink!, n + T * 2, '#fff'); stroke(ink!, n, '#000'); stroke(body!, n + T * 2, '#fff'); stroke(prop!, n + T * 2, held ? '#fff' : '#000'); stroke(halo!, n + T * 2 + 9, '#fff') }
+  const part = (pts: Spot[], held = false) => { for (const g of sheets) trace(g!, pts, true); flood(ink!, '#000'); stroke(ink!, T, '#fff'); flood(body!, '#fff'); stroke(body!, T, '#fff'); flood(prop!, held ? '#fff' : '#000'); stroke(prop!, T, held ? '#fff' : '#000'); flood(halo!, '#fff'); stroke(halo!, T + 9, '#fff') }
+  const mark = (pts: Spot[], w = T * 0.8) => { trace(ink!, pts); stroke(ink!, w, '#fff') }
+  const disc = (x: number, y: number, r: number, a = 0, b = TAU) => Array.from({ length: 19 }, (_, i) => [x + Math.cos(a + ((b - a) * i) / 18) * r, y + Math.sin(a + ((b - a) * i) / 18) * r])
 
   for (let kind = 0; kind < KINDS; kind++) for (let pose = 0; pose < COLS; pose++) {
     ox = CW * (pose + 0.5); oy = CH * (kind + 1) - FOOT
-    ink.save(); for (const g of sheets) { g.save(); g.beginPath(); g.rect(CW * pose + 1, CH * kind + 1, CW - 2, CH - 2); g.clip() }
+    ink!.save(); for (const g of sheets) { g!.save(); g!.beginPath(); g!.rect(CW * pose + 1, CH * kind + 1, CW - 2, CH - 2); g!.clip() }
     const walks = pose < 8 && kind !== SURVEYOR, ph = (pose / 8) * TAU, x0 = kind === SURVEYOR ? -0.24 : -0.02
     // a leg from the hip: the thigh swings, the knee gives as it comes forward
-    const leg = (p) => {
+    const leg = (p: number): Spot[] => {
       const thigh = walks ? 0.46 * Math.sin(p) : (p ? 0.1 : -0.08), bend = walks ? 0.08 + 0.95 * Math.max(0, Math.cos(p)) ** 1.6 : 0.04, shin = thigh - bend
       const k = [Math.sin(thigh) * 0.25, -Math.cos(thigh) * 0.25], f = [k[0] + Math.sin(shin) * 0.24, k[1] - Math.cos(shin) * 0.24]
       return [[0, 0], k, f, [f[0] + 0.065 * Math.cos(shin * 0.6), f[1] + 0.065 * Math.sin(shin * 0.6) - 0.004]]
     }
     const far = leg(ph + Math.PI), near = leg(walks ? ph : 0), hip = 0.035 - Math.min(far[2][1], far[3][1], near[2][1], near[3][1])
-    const stoop = kind === SURVEYOR && pose < 6 ? 0.1 : 0, lean = (walks ? 0.02 : 0) + stoop, at = (x, y) => [x0 + x + (lean * Math.max(0, y - hip)) / 0.3, y - stoop * 0.35 * Math.max(0, y - hip)], sway = walks ? Math.sin(ph) * 0.03 : 0
-    const put = (l) => l.map(([x, y]) => [x0 + x, hip + y]), S = at(0, hip + 0.27), H = at(0.02, hip + 0.41)
-    const arm = (a, b, w = 0.034) => limb([S, [S[0] + Math.sin(a) * 0.14, S[1] - Math.cos(a) * 0.14], [S[0] + Math.sin(a) * 0.14 + Math.sin(b) * 0.13, S[1] - Math.cos(a) * 0.14 - Math.cos(b) * 0.13]], w)
-    const hand = (a, b) => [S[0] + Math.sin(a) * 0.14 + Math.sin(b) * 0.13, S[1] - Math.cos(a) * 0.14 - Math.cos(b) * 0.13]
+    const stoop = kind === SURVEYOR && pose < 6 ? 0.1 : 0, lean = (walks ? 0.02 : 0) + stoop, at = (x: number, y: number) => [x0 + x + (lean * Math.max(0, y - hip)) / 0.3, y - stoop * 0.35 * Math.max(0, y - hip)], sway = walks ? Math.sin(ph) * 0.03 : 0
+    const put = (l: Spot[]) => l.map(([x, y]) => [x0 + x, hip + y]), S = at(0, hip + 0.27), H = at(0.02, hip + 0.41)
+    const arm = (a: number, b: number, w = 0.034) => limb([S, [S[0] + Math.sin(a) * 0.14, S[1] - Math.cos(a) * 0.14], [S[0] + Math.sin(a) * 0.14 + Math.sin(b) * 0.13, S[1] - Math.cos(a) * 0.14 - Math.cos(b) * 0.13]], w)
+    const hand = (a: number, b: number) => [S[0] + Math.sin(a) * 0.14 + Math.sin(b) * 0.13, S[1] - Math.cos(a) * 0.14 - Math.cos(b) * 0.13]
     const swing = walks ? 0.5 * Math.sin(ph) : 0.06, reads = pose === PLAN || pose === PLAN + 1
 
     if (kind === SURVEYOR) { // the instrument on its three legs
@@ -70,15 +73,15 @@ function figures() {
       part([[a[0] - 0.03, a[1] + 0.13], [a[0] + 0.21, a[1] + 0.17 + f], [a[0] + 0.25, a[1] - 0.12 - f], [a[0] + 0.01, a[1] - 0.15 + f]], true)
       for (const v of [0.08, 0.02, -0.04]) mark([[a[0] + 0.035, a[1] + v], [a[0] + 0.19, a[1] + v + 0.025]], 2)
       arm(1.15, 1.8)
-    } else if (pose === POINT) { const p = [0, hand(0.5, 1.6)]; arm(0.5, 1.6); part([[p[1][0], p[1][1] - 0.05], [p[1][0] + 0.09, p[1][1] - 0.02], [p[1][0] + 0.05, p[1][1] + 0.12], [p[1][0] - 0.04, p[1][1] + 0.09]], true); arm(2.2, 2.5) }
+    } else if (pose === POINT) { const p = [0, hand(0.5, 1.6)] as [number, Spot]; arm(0.5, 1.6); part([[p[1][0], p[1][1] - 0.05], [p[1][0] + 0.09, p[1][1] - 0.02], [p[1][0] + 0.05, p[1][1] + 0.12], [p[1][0] - 0.04, p[1][1] + 0.09]], true); arm(2.2, 2.5) }
     else if (kind === 0 || kind === 1) { const y = hip + (kind ? 0.26 : 0.13), s = sway * 0.4; if (kind) limb([[x0 - 0.2, y + 0.16 + s], [x0 + 0.16, y - 0.05 + s]], 0.036, true); else limb([[x0 - 0.21, y - 0.03 + s], [x0 + 0.19, y + 0.03 + s]], 0.044, true); arm(kind ? 0.95 : -0.35, kind ? 2.7 : 1.5) } // a rolled drawing, on the shoulder or under the arm
     else if (kind === 2) { const y = hip + 0.3, s = sway * 0.5; limb([[x0 - 0.38, y + 0.02 + s], [x0 + 0.38, y + 0.02 - s]], 0.018, true); limb([[x0 + 0.38, y - 0.09 - s], [x0 + 0.38, y + 0.13 - s]], 0.012, true); arm(0.6, 2.9) } // a T-square as long as himself
     else if (kind === INSPECTOR) { arm(0.35, 1.7); const h = hand(0.35, 1.7); part([[h[0] - 0.02, h[1] - 0.03], [h[0] + 0.09, h[1] + 0.01], [h[0] + 0.05, h[1] + 0.15], [h[0] - 0.055, h[1] + 0.11]], true) }
     else arm(swing, swing + 0.4)
-    for (const g of sheets) g.restore(); ink.restore()
+    for (const g of sheets) g!.restore(); ink!.restore()
   }
   const w = CW * COLS, h = CH * KINDS, out = new Uint8Array(w * h * 4)
-  sheets.forEach((g, c) => { const px = g.getImageData(0, 0, w, h).data; for (let i = 0; i < w * h; i++) out[i * 4 + c] = px[i * 4] })
+  sheets.forEach((g, c) => { const px = g!.getImageData(0, 0, w, h).data; for (let i = 0; i < w * h; i++) out[i * 4 + c] = px[i * 4] })
   const t = new THREE.DataTexture(out, w, h); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true
   return t
 }
@@ -123,12 +126,12 @@ void main(){
 
 // ---- the tram: lines with a width in pixels, and the sides they lie on, in one geometry
 function carriage() {
-  const a = [], b = [], how = [], index = [] // how: end, side, width in pixels (0: a point of a side), tone
+  const a: number[] = [], b: number[] = [], how: number[] = [], index: number[] = [] // how: end, side, width in pixels (0: a point of a side), tone
   const quad = () => { const n = a.length / 3 - 4; index.push(n, n + 1, n + 2, n + 2, n + 1, n + 3) }
-  const wire = (p, q, px = 1.3, tone = 3) => { for (const end of [0, 1]) for (const side of [-1, 1]) { a.push(...p); b.push(...q); how.push(end, side, px, tone) } quad() }
-  const side = (pts, tone) => { for (const p of [pts[0], pts[1], pts[3], pts[2]]) { a.push(...p); b.push(...p); how.push(0, 0, 0, tone) } quad() }
-  const box = (w, y0, y1, l, tones, px, nose = 0) => { // x across, z along; the ends lean in by nose at the top
-    const X = w / 2, Z = l / 2, P = (x, y, z) => [x * X, y ? y1 : y0, z * (Z - (y ? nose : 0))]
+  const wire = (p: Spot, q: Spot, px = 1.3, tone = 3) => { for (const end of [0, 1]) for (const side of [-1, 1]) { a.push(...p); b.push(...q); how.push(end, side, px, tone) } quad() }
+  const side = (pts: Spot[], tone: number) => { for (const p of [pts[0], pts[1], pts[3], pts[2]]) { a.push(...p); b.push(...p); how.push(0, 0, 0, tone) } quad() }
+  const box = (w: number, y0: number, y1: number, l: number, tones: number[], px: number, nose = 0) => { // x across, z along; the ends lean in by nose at the top
+    const X = w / 2, Z = l / 2, P = (x: number, y: number, z: number) => [x * X, y ? y1 : y0, z * (Z - (y ? nose : 0))]
     side([P(-1, 0, 1), P(1, 0, 1), P(1, 1, 1), P(-1, 1, 1)], tones[0]); side([P(1, 0, -1), P(-1, 0, -1), P(-1, 1, -1), P(1, 1, -1)], tones[0])
     side([P(1, 0, 1), P(1, 0, -1), P(1, 1, -1), P(1, 1, 1)], tones[0]); side([P(-1, 0, -1), P(-1, 0, 1), P(-1, 1, 1), P(-1, 1, -1)], tones[0]); side([P(-1, 1, 1), P(1, 1, 1), P(1, 1, -1), P(-1, 1, -1)], tones[1])
     if (px) { for (const y of [0, 1]) { const c = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, z]) => P(x, y, z)); c.forEach((p, i) => wire(p, c[(i + 1) % 4], px)) } for (const [x, z] of [[-1, 1], [1, 1], [1, -1], [-1, -1]]) wire(P(x, 0, z), P(x, 1, z), px) }
@@ -174,28 +177,71 @@ void main(){
 float grain(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
 void main(){ if (on < grain(gl_FragCoord.xy) * .98 + .01) discard; gl_FragColor = vec4(c, 1.); }` }
 
-const crowdOf = (scene, base, room, shader, uniforms, extra) => {
+const crowdOf = (scene: THREE.Scene, base: THREE.InstancedBufferGeometry, room: number, shader: { vertexShader: string; fragmentShader: string }, uniforms: Record<string, THREE.IUniform>, extra?: THREE.ShaderMaterialParameters) => {
   const rows = new THREE.InstancedInterleavedBuffer(new Float32Array(room * 8), 8, 1); rows.setUsage(THREE.DynamicDrawUsage)
   base.setAttribute('at', new THREE.InterleavedBufferAttribute(rows, 4, 0)); base.setAttribute('who', new THREE.InterleavedBufferAttribute(rows, 4, 4))
   const mesh = new THREE.Mesh(base, new THREE.ShaderMaterial({ ...shader, uniforms, side: THREE.DoubleSide, ...extra })); mesh.frustumCulled = false; mesh.renderOrder = 4; scene.add(mesh)
-  return { mesh, rows, out: rows.array, send(n) { base.instanceCount = n; mesh.visible = n > 0; if (n) { rows.clearUpdateRanges(); rows.addUpdateRange(0, n * 8); rows.needsUpdate = true } } }
+  return { mesh, rows, out: rows.array, send(n: number) { base.instanceCount = n; mesh.visible = n > 0; if (n) { rows.clearUpdateRanges(); rows.addUpdateRange(0, n * 8); rows.needsUpdate = true } } }
 }
 
+type Crowd = ReturnType<typeof crowdOf>
+interface Traveller {
+  road: Road
+  on: number // how much of them is there, 0 to 1
+  flip: number // which way they face on the screen
+  seed: number
+  u: number // how far along the road
+  does: string
+  wait: number
+  pace: number
+  late: number
+  // where they were last seen, and how big
+  x?: number
+  z?: number
+  k?: number
+}
+/** Somebody on foot: from a file to the one that uses it, or to and fro between a test and what it checks. */
+interface Walker extends Traveller { kind: 'walk' | 'check'; who: number; pale: number; off: number; halt?: number; way?: number; names?: string[] }
+interface Tram extends Traveller { kind: 'ride'; speed: number; yaw: number | null }
+/** A surveyor in front of a file with a TODO in it. */
+interface Post { f: Building; line: number; word: string; flag: Spot; x: number; z: number; on: number; wx?: number; wz?: number; k?: number }
+/** Whoever is under the pointer, whichever of the three it is. */
+type Passer = Omit<Partial<Walker>, 'kind' | 'on'> & Omit<Partial<Post>, 'on'> & { on: number; kind?: string }
+
 const P = new THREE.Vector3(), Q = new THREE.Vector3(), A = new THREE.Vector3()
-const key = (c) => c.from.path + '\n' + c.to.path
+const key = (c: Road) => c.from.path + '\n' + c.to.path
 // a fair share for each folder, when there are more than there is room for
-const share = (list, most, of) => {
+const share = <T>(list: T[], most: number, of: (x: T) => string): T[] => {
   if (list.length <= most) return list
-  const by = new Map(); for (const q of list) (by.get(of(q)) ?? by.set(of(q), []).get(of(q))).push(q)
-  const out = []
+  const by = new Map<string, T[]>(); for (const q of list) (by.get(of(q)) ?? by.set(of(q), []).get(of(q))!).push(q)
+  const out: T[] = []
   while (out.length < most) for (const l of by.values()) if (l.length && out.length < most) out.push(l.splice(Math.floor(Math.random() * l.length), 1)[0])
   return out
 }
 
 export class Entourage {
-  constructor(ctx) {
+  ctx: Ctx
+  on: Listeners
+  walkers: Walker[]
+  trams: Tram[]
+  posts: Post[]
+  known: Links['curves'] | null
+  time: number
+  quiet: number
+  mouse: { x: number; y: number } | null
+  over: Passer | null
+  people: Crowd
+  cars: Crowd
+  sight: number
+  sighted: string
+  sheets!: { x: number; z: number; y: number; h: number; eye: THREE.Vector3 }[]
+  checked?: number
+  covered?: number
+  wet!: boolean
+  looked?: number
+  constructor(ctx: Ctx) {
     this.ctx = ctx; this.on = {}; this.walkers = []; this.trams = []; this.posts = []; this.known = null; this.time = 0; this.quiet = 1; this.mouse = null; this.over = null
-    const { ink, scene, renderer } = ctx, c = (h) => ({ value: rgb(h) })
+    const { ink, scene, renderer } = ctx, c = (h: string) => ({ value: rgb(h) })
     const quads = new THREE.InstancedBufferGeometry(); quads.setAttribute('position', new THREE.Float32BufferAttribute(new Array(24).fill(0), 3)); quads.setAttribute('corner', new THREE.Float32BufferAttribute([0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0], 3)); quads.setIndex([0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7])
     this.people = crowdOf(scene, quads, WALKERS + INSPECTORS + SURVEYORS, crowdShader, { view: ink.shared.view, ratio: ink.shared.ratio, map: { value: figures() }, deep: c(LOOK.blueDeep), face: c('#35546f'), line: c(LOOK.line), line2: c('#b4c2cc'), mint: c(LOOK.mint), gold: c(LOOK.gold) }, { alphaToCoverage: true })
     this.cars = crowdOf(scene, carriage(), TRAMS, tramShader, { view: ink.shared.view, ratio: ink.shared.ratio, tones: { value: ['#2f4a63', '#3a5872', LOOK.blueDeep, LOOK.line, LOOK.line2, '#fdf6df'].map((h) => new THREE.Vector3(...rgb(h))) } })
@@ -206,27 +252,27 @@ export class Entourage {
     this.on = { town: () => { this.walkers = []; this.trams = []; this.posts = []; this.known = null; this.time = 0; this.let(null) }, layout: () => { this.known = null }, landed: () => { this.known = null } }
   }
   // who is on the street: worked out again whenever the imports, the tests or the places of the files have changed
-  staff(world) {
-    const { links } = this.ctx, all = links.curves, had = new Map([...this.walkers, ...this.trams].map((w) => [w.kind + key(w.road), w])), enough = all.length >= FEW
+  staff(world: World) {
+    const { links } = this.ctx, all = links.curves as Road[], had = new Map([...this.walkers, ...this.trams].map((w) => [w.kind + key(w.road), w])), enough = all.length >= FEW
     // a test file that names something in the file it imports sends an inspector there
-    const checks = [], rest = []
+    const checks: { c: Road; names: string[] }[] = [], rest: Road[] = []
     for (const c of all) {
       const names = TEST.test(c.to.path) && !TEST.test(c.from.path) && c.from.covered?.size ? [...c.from.covered.keys()].filter((n) => { const re = new RegExp('\\b' + n + '\\b'); return c.to.lines.some((l) => re.test(l)) }) : []
       if (names.length) checks.push({ c, names }); else rest.push(c)
     }
     const walk = enough ? share(rest.filter((c) => c.same), WALKERS, (c) => c.from.folder) : [], ride = enough ? share(rest.filter((c) => !c.same), TRAMS, (c) => c.from.folder + '\n' + c.to.folder) : []
-    const keep = (kind, road, make) => { const w = had.get(kind + key(road)); if (w) { w.road = road; return w } return { kind, road, on: 0, flip: 1, seed: Math.random(), ...make() } }
+    const keep = <T extends Walker | Tram>(kind: T['kind'], road: Road, make: () => Omit<T, 'kind' | 'road' | 'on' | 'flip' | 'seed'>) => { const w = had.get(kind + key(road)); if (w) { w.road = road; return w as T } return { kind, road, on: 0, flip: 1, seed: Math.random(), ...make() } as unknown as T }
     const late = () => 0.4 + Math.random() * 2.6
     this.walkers = [
-      ...walk.map((c) => keep('walk', c, () => { const out = Math.random() < 0.72; return { who: Math.floor(Math.random() * 4), pale: Math.random() < 0.4 ? -1 : 0, off: (Math.random() - 0.5) * 0.9, pace: 0.8 + Math.random() * 0.4, u: out ? Math.random() * 0.8 : 0, does: out ? 'walk' : 'in', wait: out ? 0 : Math.random() * 9, halt: Math.random(), late: late() } })),
-      ...share(checks, INSPECTORS, (q) => q.c.from.path).map(({ c, names }) => Object.assign(keep('check', c, () => ({ who: INSPECTOR, pale: 1, off: 0.35, pace: 1.25, u: Math.random(), way: Math.random() < 0.5 ? 1 : -1, does: 'walk', wait: 0, late: late() })), { names })),
+      ...walk.map((c) => keep<Walker>('walk', c, () => { const out = Math.random() < 0.72; return { who: Math.floor(Math.random() * 4), pale: Math.random() < 0.4 ? -1 : 0, off: (Math.random() - 0.5) * 0.9, pace: 0.8 + Math.random() * 0.4, u: out ? Math.random() * 0.8 : 0, does: out ? 'walk' : 'in', wait: out ? 0 : Math.random() * 9, halt: Math.random(), late: late() } })),
+      ...share(checks, INSPECTORS, (q) => q.c.from.path).map(({ c, names }) => Object.assign(keep<Walker>('check', c, () => ({ who: INSPECTOR, pale: 1, off: 0.35, pace: 1.25, u: Math.random(), way: Math.random() < 0.5 ? 1 : -1, does: 'walk', wait: 0, late: late() })), { names })),
     ]
-    this.trams = ride.map((c) => keep('ride', c, () => ({ u: Math.random(), does: 'go', wait: 0, pace: 2.6 + Math.random() * 2.4, speed: 0, yaw: null, late: late() })))
+    this.trams = ride.map((c) => keep<Tram>('ride', c, () => ({ u: Math.random(), does: 'go', wait: 0, pace: 2.6 + Math.random() * 2.4, speed: 0, yaw: null, late: late() })))
     this.survey(world)
   }
   // somebody with an instrument in front of every file with such a note in it, sighting up at its flag
-  survey(world) {
-    const posts = []
+  survey(world: World) {
+    const posts: Post[] = []
     for (const f of world.files.values()) {
       const q = f.tower?.floors.find((e) => e.todo && !e.open)
       if (!q || posts.length >= SURVEYORS) continue
@@ -240,7 +286,7 @@ export class Entourage {
     this.ctx.ink.set('sights', this.sight, posts.flatMap((p, i) => { const from = (i % 5) * 0.05; return [seg([p.x - 0.2, 0.75, p.z], p.flag, { px: 1.6, style: STYLE.hidden, colour: LOOK.gold, from, to: from + 0.6 }), ...run([[-0.32, 0.18], [0.32, 0.18], [0.32, -0.18], [-0.32, -0.18], [-0.32, 0.18]].map(([x, y]) => [p.flag[0] + x, p.flag[1] + y, p.flag[2] + 0.03]), { px: 1.6, colour: LOOK.gold, from: from + 0.6, to: from + 0.8 })] }))
   }
   // code wins: nobody walks between the eye and a sheet that is open. 0 when in the way, 1 when not
-  clear(x, z, tall, wide) {
+  clear(x: number, z: number, tall: number, wide: number) {
     for (const s of this.sheets) {
       const dz = s.eye.z - z
       if (z < s.z + 0.05 || dz < 0.4) continue
@@ -249,19 +295,19 @@ export class Entourage {
     }
     return 1
   }
-  update(dt, t) {
+  update(dt: number, t: number) {
     const { ctx } = this, world = ctx.world(), eye = ctx.eye
     if (!world?.laid || world.now < 4.6) { this.people.send(0); this.cars.send(0); return }
     if (this.known !== ctx.links.curves) { this.known = ctx.links.curves; this.staff(world); this.checked = world.now }
     else if (world.now - (this.checked ?? 0) > 3) { this.checked = world.now; const n = [...world.files.values()].reduce((s, f) => s + (f.covered?.size ?? 0), 0); if (n !== this.covered) { this.covered = n; this.staff(world) } else this.survey(world) }
     this.time += dt
     const E = eye.position, zoom = eye.projectionMatrix.elements[5] * innerHeight * 0.5, step = Math.floor(this.time * RATE)
-    const size = (d, natural, px) => clamp((px * d) / (natural * zoom), 1, MOST), ease = 1 - Math.exp(-dt * 7)
+    const size = (d: number, natural: number, px: number) => clamp((px * d) / (natural * zoom), 1, MOST), ease = 1 - Math.exp(-dt * 7)
     this.sheets = []
     for (const f of world.files.values()) if (f.shown !== null && f.pos.distanceTo(E) < 40) { const s = world.size(f); this.sheets.push({ x: f.pos.x, z: f.pos.z + s.z, y: s.y, h: s.h, eye: E }) }
-    const there = (f) => (f.draw === null ? 1 : clamp((f.draw - 0.55) / 0.3)) // nobody visits a building that is only a plan
+    const there = (f: Building) => (f.draw === null ? 1 : clamp((f.draw - 0.55) / 0.3)) // nobody visits a building that is only a plan
     let n = 0
-    const row = (o, x, z, on, a, b, c, d) => { const i = n++ * 8; o[i] = x; o[i + 1] = 0.014; o[i + 2] = z; o[i + 3] = on; o[i + 4] = a; o[i + 5] = b; o[i + 6] = c; o[i + 7] = d }
+    const row = (o: THREE.TypedArray, x: number, z: number, on: number, a: number, b: number, c: number, d: number) => { const i = n++ * 8; o[i] = x; o[i + 1] = 0.014; o[i + 2] = z; o[i + 3] = on; o[i + 4] = a; o[i + 5] = b; o[i + 6] = c; o[i + 7] = d }
 
     for (const w of this.walkers) {
       if (w.late > 0) { w.late -= dt; continue }
@@ -274,7 +320,7 @@ export class Entourage {
         if (w.u >= 1 || w.u <= 0) { w.u = clamp(w.u); w.does = w.way ? 'point' : 'arrive'; w.wait = w.way ? 2 + Math.random() * 2 : Math.random() < 0.4 ? 2.5 + Math.random() * 2.5 : 0 }
       } else if ((w.wait -= dt) <= 0) {
         if (w.does === 'read') w.does = 'walk'
-        else if (w.does === 'point') { w.way = -w.way; w.does = 'walk' } // back again: inspectors go to and fro
+        else if (w.does === 'point') { w.way = -w.way!; w.does = 'walk' } // back again: inspectors go to and fro
         else if (w.does === 'arrive') { w.does = 'in'; w.wait = 1.5 + Math.random() * 7 }
         else { w.does = 'walk'; w.u = 0; w.halt = Math.random(); w.on = 0 }
       }
@@ -299,7 +345,7 @@ export class Entourage {
     const u = (this.time % 7) / 7; ctx.ink.state(this.sight, { drawn: clamp(u * 5.5) * (u > 0.9 ? 1 - (u - 0.9) * 10 : 1), alpha: near })
 
     n = 0
-    const wakes = []
+    const wakes: Seg[] = []
     for (const m of this.trams) {
       if (m.late > 0) { m.late -= dt; continue }
       const L = m.road.long, start = 2.6 / L, end = 1 - 2.6 / L
@@ -327,25 +373,25 @@ export class Entourage {
   point() {
     const { ui, eye } = this.ctx
     if (!this.mouse) return this.let(null)
-    let best = 17, found = null
-    for (const w of [...this.walkers, ...this.trams, ...this.posts]) {
+    let best = 17, found: Passer | null = null
+    for (const w of [...this.walkers, ...this.trams, ...this.posts] as Passer[]) {
       if (!(w.on > 0.5)) continue
-      Q.set(w.x === undefined || w.wx !== undefined ? w.wx : w.x, (w.kind === 'ride' ? 0.5 : 0.45) * w.k, w.wz ?? w.z).project(eye)
+      Q.set(w.x === undefined || w.wx !== undefined ? w.wx! : w.x, (w.kind === 'ride' ? 0.5 : 0.45) * w.k!, w.wz ?? w.z).project(eye)
       const d = Math.hypot((Q.x * 0.5 + 0.5) * innerWidth - this.mouse.x, (0.5 - Q.y * 0.5) * innerHeight - this.mouse.y)
       if (Q.z < 1 && d < best) { best = d; found = w }
     }
     this.let(found)
-    if (found) ui.tip?.(found.word ? `${found.word} on line ${found.line + 1} of ${found.f.path}` : found.names ? `${found.road.to.path} names ${found.names.slice(0, 3).join(', ')}${found.names.length > 3 ? ` and ${found.names.length - 3} more` : ''} in ${found.road.from.path}` : `${found.road.from.path} → ${found.road.to.path}`, this.mouse.x, this.mouse.y)
+    if (found) ui.tip?.(found.word ? `${found.word} on line ${found.line! + 1} of ${found.f!.path}` : found.names ? `${found.road!.to.path} names ${found.names.slice(0, 3).join(', ')}${found.names.length > 3 ? ` and ${found.names.length - 3} more` : ''} in ${found.road!.from.path}` : `${found.road!.from.path} → ${found.road!.to.path}`, this.mouse.x, this.mouse.y)
   }
-  let(who) {
+  let(who: Passer | null) {
     if (who === this.over) return
     const { ink, ui } = this.ctx
     if (this.over) { ink.drop('ride'); if (!who && !this.ctx.cam.over) ui.tip?.(null) }
     this.over = who
     if (!who?.road) return
-    const pts = Array.from({ length: 61 }, (_, i) => who.road.at(i / 60, P).toArray()).map(([x, , z]) => [x, 0.035, z])
+    const pts = Array.from({ length: 61 }, (_, i) => who.road!.at(i / 60, P).toArray()).map(([x, , z]) => [x, 0.035, z])
     ink.set('ride', 0, run(pts, { px: 3, style: STYLE.flow, colour: who.names ? LOOK.mint : LOOK.line }))
   }
 }
 const WET = rgb(LOOK.line), DRY = rgb(LOOK.draft ? '#3b556d' : '#000000')
-const mixed = (k, on) => WET.map((v, i) => DRY[i] + (v - DRY[i]) * k * on)
+const mixed = (k: number, on: number) => WET.map((v, i) => DRY[i] + (v - DRY[i]) * k * on)

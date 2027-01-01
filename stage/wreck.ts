@@ -3,32 +3,58 @@
 import * as THREE from 'three'
 import { LOOK } from './look.ts'
 import { run } from './ink.ts'
+import type { Mode } from './camera.ts'
+import type { Building, Ctx, Listeners, Seg, Spot } from './types.ts'
 
-const V = (x, y, z) => new THREE.Vector3(x, y, z), CALM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), CALM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const RED = LOOK.red ?? '#c8553d', HOLD = 1.15 // how long the first one groans before it goes
-const smooth = (u) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u) }
+const smooth = (u: number) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u) }
 
+interface Fall { path: string; by: Fall | null; hop: number }
+interface Falling extends Fall {
+  f: Building
+  from?: Falling['f'] // what pulled it down
+  leave: number // when the crack sets out, and when it arrives
+  t: number
+  span: number
+  lean: number
+  way: number
+  went?: boolean
+  hit?: boolean
+}
 // who falls when a file goes: [{ path, by, hop }], nearest first. users: path -> set of the paths that import it
-export function falls(users, path) {
-  const out = [{ path, by: null, hop: 0 }], seen = new Set([path])
+export function falls(users: Map<string, Set<string>>, path: string) {
+  const out: Fall[] = [{ path, by: null, hop: 0 }], seen = new Set([path])
   for (let i = 0; i < out.length; i++) for (const u of [...(users.get(out[i].path) ?? [])].sort()) if (!seen.has(u)) { seen.add(u); out.push({ path: u, by: out[i], hop: out[i].hop + 1 }) }
   return out
 }
 export const TRACED = /\.([cm]?[jt]sx?|vue|svelte|astro|py)$/
 
 export class Wreck {
-  constructor(ctx) {
+  ctx: Ctx
+  list: Falling[] | null
+  t: number
+  last: number
+  on: Listeners
+  end!: number
+  down!: number
+  back!: number | null
+  file!: Building
+  came!: Mode
+  pulled!: boolean
+  slot!: number
+  constructor(ctx: Ctx) {
     this.ctx = ctx; this.list = null; this.t = 0; this.last = 0
     // any news from the real repo matters more than this
     this.on = { town: () => this.forget(), layout: () => this.forget(), edit: () => this.stop(), gone: () => this.forget() }
   }
   get active() { return !!this.list }
-  start(f) {
+  start(f: Building) {
     const { links, world, ink, cam, sound, ui } = this.ctx, w = world()
     if (!f?.tower || !f.built || this.list) return
     links.update(w)
-    const list = falls(links.users, f.path).map((q) => ({ ...q, f: w.files.get(q.path) })).filter((q) => q.f?.built)
-    const at = new Map()
+    const list = falls(links.users, f.path).map((q) => ({ ...q, f: w.files.get(q.path) })).filter((q) => q.f?.built) as Falling[]
+    const at = new Map<string, Falling>()
     let end = 0
     for (const q of list) {
       const p = q.by && at.get(q.by.path)
@@ -40,9 +66,9 @@ export class Wreck {
     this.end = HOLD + (end - HOLD) * squeeze + 1.4; this.list = list; this.t = 0; this.down = 0; this.back = null; this.file = f; this.came = cam.mode === 'walk' ? 'walk' : cam.mode; this.pulled = false
     // the cracks: one text of lines on the ground, drawn along by the time that has passed
     this.slot = ink.slot()
-    const segs = []
+    const segs: Seg[] = []
     for (const q of list) if (q.from) {
-      const a = q.from.pos, b = q.f.pos, far = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(3, Math.min(9, Math.round(far / 2.4))), nx = -(b.z - a.z) / far, nz = (b.x - a.x) / far, pts = []
+      const a = q.from.pos, b = q.f.pos, far = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(3, Math.min(9, Math.round(far / 2.4))), nx = -(b.z - a.z) / far, nz = (b.x - a.x) / far, pts: Spot[] = []
       for (let i = 0; i <= n; i++) { const u = i / n, off = i && i < n ? (Math.random() - 0.5) * Math.min(1.5, far * 0.16) : 0; pts.push([a.x + (b.x - a.x) * u + nx * off, 0.03, a.z + (b.z - a.z) * u + nz * off]) }
       segs.push(...run(pts, { px: Math.max(1.3, 3 - q.hop * 0.5), colour: RED, from: q.leave / this.end, to: q.t / this.end }))
     }
@@ -51,7 +77,7 @@ export class Wreck {
     sound.creak?.(); ui.wreck(this.words())
   }
   words() {
-    const { world } = this.ctx, f = this.file, all = this.list.length - 1, first = this.list.filter((q) => q.hop === 1).length
+    const { world } = this.ctx, f = this.file, all = this.list!.length - 1, first = this.list!.filter((q) => q.hop === 1).length
     const why = all ? (all === first ? `${all === 1 ? 'It imports' : 'They all import'} it directly.` : `${first} import${first === 1 ? 's' : ''} it directly, ${all - first} through those.`)
       : TRACED.test(f.path) ? 'No file here imports it. That is not proof that nothing uses it.' : 'Imports are only followed in JavaScript, TypeScript and Python.'
     return { name: f.name, down: Math.max(0, this.down - 1), all, of: world().files.size, why, done: this.t > this.end, back: !!this.back }
@@ -63,10 +89,10 @@ export class Wreck {
     for (const q of this.list) { q.f.wreck = null; if (q.f.slot) this.ctx.ink.ruin(q.f.slot, null) }
     this.ctx.ink.drop('cracks'); this.ctx.ink.free(this.slot); this.list = null; this.ctx.ui.wreck(null)
   }
-  slips(f) { // the code itself comes off the front
+  slips(f: Building) { // the code itself comes off the front
     const { fx } = this.ctx, p = f.pos
     f.lines.filter((l) => l.trim().length > 8).slice(0, 60).sort(() => Math.random() - 0.5).slice(0, 16).forEach((text) => {
-      const c = document.createElement('canvas'), g = c.getContext('2d'), font = '600 30px "JetBrains Mono", monospace', t = text.trim().slice(0, 52)
+      const c = document.createElement('canvas'), g = c.getContext('2d')!, font = '600 30px "JetBrains Mono", monospace', t = text.trim().slice(0, 52)
       g.font = font; c.width = g.measureText(t).width + 28; c.height = 46; g.font = font
       g.fillStyle = LOOK.cotton ?? '#d8d1bf'; g.fillRect(0, 0, c.width, 46); g.fillStyle = LOOK.navy ?? '#243648'; g.textBaseline = 'middle'; g.fillText(t, 14, 25)
       const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace
@@ -75,7 +101,7 @@ export class Wreck {
       fx.fall(m, 2.6 + Math.random() * 1.6, V((Math.random() - 0.5) * 3, 1 + Math.random() * 2.4, 0.2 + Math.random() * 0.9), V(0, 0, 0).randomDirection().multiplyScalar(2.4))
     })
   }
-  update(dt) {
+  update(dt: number) {
     if (!this.list) return
     const { ink, works, sound, cam, ui } = this.ctx
     this.t += dt

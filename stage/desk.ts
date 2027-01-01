@@ -3,22 +3,22 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 
-const picture = (w, h, draw) => {
+const picture = (w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) => {
   const c = Object.assign(document.createElement('canvas'), { width: w, height: h })
-  draw(c.getContext('2d'), w, h)
+  draw(c.getContext('2d')!, w, h)
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8
   return t
 }
-const mat = (color, roughness = 0.55, metalness = 0, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, envMapIntensity: 0.9, ...more })
+const mat = (color: string, roughness = 0.55, metalness = 0, more: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, envMapIntensity: 0.9, ...more })
 // a soft dark patch under a thing, thrown to the right and forward, away from the lamp
 const patch = picture(128, 128, (g) => { g.filter = 'blur(13px)'; g.fillStyle = '#000'; g.fillRect(30, 30, 68, 68) })
-const shade = (w, d, x = 0.35, z = 0.35) => {
+const shade = (w: number, d: number, x = 0.35, z = 0.35) => {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.85, d * 1.85).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: patch, transparent: true, opacity: 0.42, depthWrite: false }))
   m.position.set(x, 0.03, z)
   return m
 }
 
-function rule(long) { // a boxwood scale rule with its divisions cut into it
+function rule(long: number) { // a boxwood scale rule with its divisions cut into it
   const face = picture(2048, 128, (g, w, h) => {
     g.fillStyle = '#b98f55'; g.fillRect(0, 0, w, h)
     for (let i = 0; i < 260; i++) { g.strokeStyle = `rgba(90,58,24,${0.05 + (i % 7) * 0.02})`; g.beginPath(); const y = (i * 37) % h; g.moveTo(0, y); g.bezierCurveTo(w * 0.3, y + 5, w * 0.6, y - 5, w, y + 2); g.stroke() }
@@ -30,7 +30,7 @@ function rule(long) { // a boxwood scale rule with its divisions cut into it
   return new THREE.Group().add(shade(long, 2.1), m)
 }
 
-function square(a, b) { // an amber set square, 30 and 60, seen through
+function square(a: number, b: number) { // an amber set square, 30 and 60, seen through
   const s = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(a, 0), new THREE.Vector2(0, b)])
   const k = 0.22, hole = new THREE.Path([new THREE.Vector2(a * k, b * k), new THREE.Vector2(a * k, b * (1 - 2 * k)), new THREE.Vector2(a * (1 - 2 * k), b * k)])
   s.holes.push(hole)
@@ -40,8 +40,8 @@ function square(a, b) { // an amber set square, 30 and 60, seen through
   return new THREE.Group().add(m, edge)
 }
 
-function pencil(paint, long) {
-  const r = 0.42, along = (g) => g.rotateZ(-Math.PI / 2), part = (geo, m, x) => { const p = new THREE.Mesh(along(geo), m); p.position.set(x, r, 0); return p }
+function pencil(paint: string, long: number) {
+  const r = 0.42, along = (g: THREE.BufferGeometry) => g.rotateZ(-Math.PI / 2), part = (geo: THREE.BufferGeometry, m: THREE.Material, x: number) => { const p = new THREE.Mesh(along(geo), m); p.position.set(x, r, 0); return p }
   return new THREE.Group().add(shade(long, r * 2, 0.3, 0.5),
     part(new THREE.CylinderGeometry(r, r, long, 6), mat(paint, 0.3), 0),
     part(new THREE.CylinderGeometry(0.11, r, 1.5, 6), mat('#d8ab74', 0.7), long / 2 + 0.75),
@@ -70,13 +70,15 @@ function rubber() {
 }
 
 export class Desk {
-  constructor(scene) { this.group = new THREE.Group(); this.group.visible = false; scene.add(this.group); this.key = '' }
-  layout({ x0, x1, z1 }, back) {
+  group: THREE.Group
+  key: string
+  constructor(scene: THREE.Scene) { this.group = new THREE.Group(); this.group.visible = false; scene.add(this.group); this.key = '' }
+  layout({ x0, x1, z1 }: { x0: number; x1: number; z1: number }, back: number) {
     const key = [x0, x1, z1, back].map((v) => Math.round(v)).join()
     if (key === this.key) return
     this.key = key
     this.group.clear()
-    const put = (o, x, z, yaw = 0, y = 0) => { o.position.set(x, y, z); o.rotation.y = yaw; this.group.add(o); return o }
+    const put = (o: THREE.Object3D, x: number, z: number, yaw = 0, y = 0) => { o.position.set(x, y, z); o.rotation.y = yaw; this.group.add(o); return o }
     const deep = z1 - back, wide = x1 - x0
     put(rule(Math.min(28, deep * 0.8)), x0 - 0.3, back + deep * 0.5, Math.PI / 2 + 0.07)
     put(square(9, 9 * 1.55), x1 - 3.6, back + deep * 0.56, 0.2)

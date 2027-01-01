@@ -7,11 +7,11 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { uni } from './light.ts'
 
-export function post(renderer, scene, cam) {
+export function post(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
   const c = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType })), bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.45, 0.9)
   c.addPass(new RenderPass(scene, cam)); c.addPass(bloom); c.addPass(new OutputPass())
   return {
-    size(w, h, ratio) { c.setPixelRatio(ratio); c.setSize(w, h) },
+    size(w: number, h: number, ratio: number) { c.setPixelRatio(ratio); c.setSize(w, h) },
     draw() {
       const night = uni.night.value
       if (night < 0.05) return renderer.render(scene, cam)

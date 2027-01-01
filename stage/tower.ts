@@ -6,26 +6,27 @@ import { LINE, code, fontFor } from './screens.ts'
 import { LOOK } from './look.ts'
 import { HATCH } from './fill.ts'
 import { STYLE, box as wires, run, seg } from './ink.ts'
+import type { Block, BlockKind, Building, Floor, Mould, Name, Seg, Tower, Wash } from './types.ts'
 
 export const GAP = 0.09, BAR = 0.3 // between floors; the strip on each floor that carries its name
 const PAD = 0.14
 
-const paint = (g, colour) => {
+const paint = (g: THREE.BufferGeometry, colour: THREE.ColorRepresentation) => {
   const c = new THREE.Color(colour), n = g.attributes.position.count, a = new Float32Array(n * 3)
   for (let i = 0; i < n; i++) c.toArray(a, i * 3)
   return g.setAttribute('color', new THREE.BufferAttribute(a, 3))
 }
-const TINT = { function: 1, class: 1, test: 0.85, heading: 0.85, value: 0.42, imports: 0.22 }
-export const colourOf = (accent, kind) => new THREE.Color(LOOK.muted).lerp(new THREE.Color(accent), TINT[kind] ?? 0.6)
+const TINT: Record<BlockKind, number> = { function: 1, class: 1, test: 0.85, heading: 0.85, value: 0.42, imports: 0.22 }
+export const colourOf = (accent: string, kind: BlockKind) => new THREE.Color(LOOK.muted).lerp(new THREE.Color(accent), TINT[kind] ?? 0.6)
 
 // how tall and wide each floor is. Short of space, floors show fewer lines of code.
-export function plan(lines, list) {
+export function plan(lines: string[], list: Block[]): Tower {
   const most = Math.max(3, Math.min(12, Math.floor(70 / list.length)))
-  const floors = list.map((b) => {
+  const floors = list.map((b): Floor => {
     const show = Math.min(most, b.to - b.from), long = Math.max(...lines.slice(b.from, b.to).map((l) => l.length), 10)
     const w = b.kind === 'imports' ? 4.3 : 2.7 + Math.min(1.5, long / 90 * 1.5)
     const d = b.kind === 'class' ? 2.9 : b.kind === 'imports' ? 2.8 : b.kind === 'value' ? 1.8 : 2.3
-    return { ...b, show, w, d, h: BAR + (b.kind === 'imports' ? Math.min(show, 4) : show) * LINE + 0.07, open: false }
+    return { ...b, show, w, d, h: BAR + (b.kind === 'imports' ? Math.min(show, 4) : show) * LINE + 0.07, open: false } as Floor
   })
   let y = 0.08
   for (let i = floors.length - 1; i >= 0; i--) { floors[i].y = y; y += floors[i].h + GAP }
@@ -33,12 +34,12 @@ export function plan(lines, list) {
 }
 
 // the solid parts and the faces, as one mesh each however many floors there are
-function roof(f, accent, solid, trim) {
+function roof(f: Floor, accent: string, solid: THREE.BufferGeometry[], trim: THREE.BufferGeometry[]) {
   const top = f.y + f.h, wall = new THREE.Color(LOOK.wall), tint = colourOf(accent, f.kind)
   let n = Math.floor(f.w * 997 + f.h * 131 + f.from * 17) % 97
   const rnd = () => (n = (n * 53 + 11) % 97) / 97
-  const put = (g, list, colour) => list.push(paint(g, colour))
-  const box = (w, h, d, x, z, list = solid, colour = wall.clone().lerp(tint, 0.35), y = top) => put(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), list, colour)
+  const put = (g: THREE.BufferGeometry, list: THREE.BufferGeometry[], colour: THREE.Color) => list.push(paint(g, colour))
+  const box = (w: number, h: number, d: number, x: number, z: number, list = solid, colour = wall.clone().lerp(tint, 0.35), y: number = top) => put(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), list, colour)
   for (const [w, d, x, z] of [[f.w, 0.08, 0, -0.04], [f.w, 0.08, 0, -f.d + 0.04], [0.08, f.d, -f.w / 2 + 0.04, -f.d / 2], [0.08, f.d, f.w / 2 - 0.04, -f.d / 2]]) box(w, 0.13, d, x, z)
   const units = 1 + Math.floor(rnd() * 3)
   for (let i = 0; i < units; i++) box(0.35 + rnd() * 0.5, 0.14 + rnd() * 0.22, 0.3 + rnd() * 0.35, (rnd() - 0.5) * (f.w - 1), -0.35 - rnd() * (f.d - 0.8))
@@ -55,8 +56,8 @@ function roof(f, accent, solid, trim) {
   }
 }
 
-export function shell(tower, accent) {
-  const solid = [], trim = [], face = [], at = [], seed = []
+export function shell(tower: Tower, accent: string) {
+  const solid: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [], face: THREE.BufferGeometry[] = [], at: number[] = [], seed: number[] = []
   for (const f of tower.floors) {
     if (f.open || f.hidden) continue
     const tint = colourOf(accent, f.kind)
@@ -66,7 +67,7 @@ export function shell(tower, accent) {
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (f.w / tower.wide), (f.y + uv.getY(i) * f.h) / tower.top)
     face.push(p)
     for (let y = f.y + 0.14; y < f.y + f.h - 0.06; y += 0.22) for (let z = -0.22; z > -f.d + 0.12; z -= 0.3) for (const x of [-f.w / 2 - 0.012, f.w / 2 + 0.012]) { at.push(x, y, z); seed.push(Math.abs(Math.sin(x * 91.7 + y * 47.3 + z * 13.1 + f.from)) % 1) }
-    const block = (colour, w, h, d, x, y, z = 0.02) => trim.push(paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), colour))
+    const block = (colour: string, w: number, h: number, d: number, x: number, y: number, z = 0.02) => trim.push(paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), colour))
     if (f.hot) { // the agent changed this one: it stays lit
       for (const y of [f.y + 0.02, f.y + f.h - 0.01]) block('#7dffc4', f.w + 0.14, 0.035, 0.05, 0, y, 0.03)
       for (const x of [-f.w / 2 - 0.05, f.w / 2 + 0.05]) block('#7dffc4', 0.045, f.h, 0.05, x, f.y + f.h / 2, 0.03)
@@ -77,9 +78,9 @@ export function shell(tower, accent) {
   const up = tower.floors.find((f) => !f.open && !f.hidden)
   if (up && !LOOK.studs) roof(up, accent, solid, trim)
   if (up && LOOK.studs) for (let x = -up.w / 2 + 0.3; x < up.w / 2 - 0.15; x += 0.46) for (let z = -0.3; z > -up.d + 0.15; z -= 0.46) solid.push(paint(new THREE.CylinderGeometry(0.14, 0.14, 0.11, 14).translate(x, up.y + up.h + 0.055, z), new THREE.Color(LOOK.wall).lerp(colourOf(accent, up.kind), LOOK.tint)))
-  const join = (list) => (list.length ? mergeGeometries(list) : new THREE.BufferGeometry())
+  const join = (list: THREE.BufferGeometry[]): THREE.BufferGeometry => (list.length ? mergeGeometries(list) : new THREE.BufferGeometry())
   const lights = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1))
-  const out = { solid: join(solid), trim: join(trim), face: join(face), lights }
+  const out = { solid: join(solid), trim: join(trim), face: join(face), lights } as Record<Mould, THREE.BufferGeometry>
   out.edges = LOOK.edges && solid.length ? new THREE.EdgesGeometry(out.solid, 35) : new THREE.BufferGeometry()
   for (const g of [...solid, ...trim, ...face]) g.dispose()
   return out
@@ -89,17 +90,17 @@ export function shell(tower, accent) {
 // Order runs from 0 to 1: footprint to .15, uprights to .45, floors to .8, details to .95, names last.
 const FAINT = '#56718a'
 // each folder's roofs are touched in with its own coloured pencil, faintly
-const PENCILS = ['#b5634f', '#4f8a78', '#b08a3c', '#6d6aa8', '#8a9a4c', '#4d86a8', '#a5607e', '#8c7259'], pencils = new Map()
-const pencil = (folder) => pencils.get(folder) ?? pencils.set(folder, PENCILS[pencils.size % PENCILS.length]).get(folder)
-export function draft(f, { near = false } = {}) {
-  const { floors, top } = f.tower, segs = [], boxes = [], names = [], new_ = !f.born && (f.fresh || f.soon || f.dated), line = new_ ? STYLE.phantom : STYLE.solid
-  const base = floors.at(-1), first = floors[0], from = (q) => (f.fresh ? 0.35 + 0.55 * (q.from / Math.max(1, f.lines.length)) : 0.36 + 0.36 * (q.y / top))
+const PENCILS = ['#b5634f', '#4f8a78', '#b08a3c', '#6d6aa8', '#8a9a4c', '#4d86a8', '#a5607e', '#8c7259'], pencils = new Map<string, string>()
+const pencil = (folder: string) => pencils.get(folder) ?? pencils.set(folder, PENCILS[pencils.size % PENCILS.length]).get(folder)!
+export function draft(f: Building, { near = false } = {}) {
+  const { floors, top } = f.tower, segs: Seg[] = [], boxes: Wash[] = [], names: Name[] = [], new_ = !f.born && (f.fresh || f.soon || f.dated), line = new_ ? STYLE.phantom : STYLE.solid
+  const base = floors.at(-1), first = floors[0], from = (q: Floor) => (f.fresh ? 0.35 + 0.55 * (q.from / Math.max(1, f.lines.length)) : 0.36 + 0.36 * (q.y / top))
   const outline = { px: 2.2, style: line }, thin = { px: 1.2, colour: LOOK.line2, style: line }, fine = { px: 1, colour: LOOK.line3, far: 44 }
   // the plan
-  segs.push(...wires(base.w, 0, base.d, 0, 0.014, -base.d / 2, { ...outline, px: 2, from: 0, to: 0.14 }))
-  if (f.soon || f.fresh) for (const [x, z] of [[-1, 0], [1, 0], [-1, -1], [1, -1]]) { const px = x * (base.w / 2 + 0.22), pz = z * base.d - (z ? -0.0 : 0) + (z ? -0.22 : 0.22); segs.push(seg([px, 0, pz], [px, 0.5, pz], { px: 1.6, from: 0.05, to: 0.15 }), seg([px - 0.12, 0.014, pz], [px + 0.12, 0.014, pz], { px: 1.2, from: 0.05, to: 0.1 })) } // survey pegs
+  segs.push(...wires(base!.w, 0, base!.d, 0, 0.014, -base!.d / 2, { ...outline, px: 2, from: 0, to: 0.14 }))
+  if (f.soon || f.fresh) for (const [x, z] of [[-1, 0], [1, 0], [-1, -1], [1, -1]]) { const px = x * (base!.w / 2 + 0.22), pz = z * base!.d - (z ? -0.0 : 0) + (z ? -0.22 : 0.22); segs.push(seg([px, 0, pz], [px, 0.5, pz], { px: 1.6, from: 0.05, to: 0.15 }), seg([px - 0.12, 0.014, pz], [px + 0.12, 0.014, pz], { px: 1.2, from: 0.05, to: 0.1 })) } // survey pegs
   if (f.soon) return { segs, boxes, names }
-  boxes.push({ x: 0, y: 0.006, z: -base.d / 2, w: Math.min(base.w, 3.6), h: top, d: base.d, tone: '#152636', hatch: HATCH.shadow, order: 0.16 })
+  boxes.push({ x: 0, y: 0.006, z: -base!.d / 2, w: Math.min(base!.w, 3.6), h: top, d: base!.d, tone: '#152636', hatch: HATCH.shadow, order: 0.16 })
   const slim = Math.min(...floors.map((q) => q.w)) - 0.24, thinD = Math.min(...floors.map((q) => q.d)) - 0.24
   boxes.push({ x: 0, y: 0, z: -thinD / 2 - 0.1, w: slim, h: top - 0.05, d: thinD, tone: LOOK.blueDeep, order: 0.4 })
   floors.forEach((q, i) => {
@@ -138,7 +139,7 @@ export function draft(f, { near = false } = {}) {
     const rnd = () => (n = (n * 53 + 11) % 97) / 97, kind = rnd(), x = (rnd() - 0.5) * (w - 1.8), z = -d * 0.68, o = { px: 1.2, far: 40, ...at }
     if (kind < 0.35) { // a water tank on legs
       boxes.push({ x, y: y + 0.28, z, w: 0.46, h: 0.5, d: 0.46, tone: LOOK.roof, order: 0.9, far: 40 })
-      const ring = (yy, r) => run(Array.from({ length: 13 }, (_, i) => [x + Math.cos((i / 6) * Math.PI) * r, yy, z + Math.sin((i / 6) * Math.PI) * r]), o)
+      const ring = (yy: number, r: number) => run(Array.from({ length: 13 }, (_, i) => [x + Math.cos((i / 6) * Math.PI) * r, yy, z + Math.sin((i / 6) * Math.PI) * r]), o)
       segs.push(...ring(y + 0.28, 0.32), ...ring(y + 0.78, 0.32)); for (let i = 0; i < 6; i++) { const a = (i / 3) * Math.PI, c = [x + Math.cos(a) * 0.32, z + Math.sin(a) * 0.32]; segs.push(seg([c[0], y + 0.28, c[1]], [c[0], y + 0.78, c[1]], { ...o, colour: LOOK.line3 }), seg([c[0], y + 0.78, c[1]], [x, y + 0.98, z], o)); if (i % 2) segs.push(seg([c[0], y, c[1]], [c[0], y + 0.28, c[1]], o)) }
     } else if (kind < 0.7) { // the head of a stair, and a mast
       segs.push(...wires(0.8, 0.5, 0.6, x, y, z, o), ...wires(0.24, 0.36, 0, x, y, z + 0.31, { ...o, colour: LOOK.line3 }), seg([x + 0.75, y, z], [x + 0.75, y + 1.3, z], o)); boxes.push({ x, y, z, w: 0.8, h: 0.5, d: 0.6, tone: LOOK.roof, order: 0.9, far: 40 })
@@ -154,14 +155,14 @@ export function draft(f, { near = false } = {}) {
   return { segs, boxes, names }
 }
 // the fronts only, for the few buildings close enough to have their code lettered in full
-export function fronts(tower) {
+export function fronts(tower: Tower) {
   const list = tower.floors.filter((f) => !f.open).map((f) => { const p = new THREE.PlaneGeometry(f.w, f.h - 0.02).translate(0, f.y + f.h / 2, 0.006), uv = p.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (f.w / tower.wide), (f.y + uv.getY(i) * f.h) / tower.top); return p })
   const g = list.length ? mergeGeometries(list) : new THREE.BufferGeometry()
   for (const p of list) p.dispose()
   return g
 }
 // a file name on one line or two, broken where a name breaks
-export function twoLines(name, most = 11) {
+export function twoLines(name: string, most = 11) {
   if (name.length <= most) return name
   let best = -1
   for (let i = 2; i < name.length - 1; i++) if ('.-_'.includes(name[i]) && (best < 0 || Math.abs(i - name.length / 2) < Math.abs(best - name.length / 2))) best = i
@@ -169,8 +170,8 @@ export function twoLines(name, most = 11) {
 }
 
 // every floor's face on one canvas. near: the code itself under each name. Far: the name, big.
-export function facade(canvas, file, tower, accent, ppu, near) {
-  const g = canvas.getContext('2d')
+export function facade(canvas: HTMLCanvasElement, file: Building, tower: Tower, accent: string, ppu: number, near: boolean) {
+  const g = canvas.getContext('2d')!
   g.letterSpacing = '0.01px'
   if (LOOK.draft) g.clearRect(0, 0, canvas.width, canvas.height); else { g.fillStyle = LOOK.paper; g.fillRect(0, 0, canvas.width, canvas.height) }
   for (const f of tower.floors) {
@@ -196,8 +197,8 @@ export function facade(canvas, file, tower, accent, ppu, near) {
 }
 
 // the name of the file, standing on the roof
-export function sign(file, accent, aniso) {
-  const c = Object.assign(document.createElement('canvas'), { width: 768, height: 128 }), g = c.getContext('2d')
+export function sign(file: { name: string }, accent: string, aniso: number) {
+  const c = Object.assign(document.createElement('canvas'), { width: 768, height: 128 }), g = c.getContext('2d')!
   g.font = `700 76px "${LOOK.face}", system-ui`
   const w = Math.min(752, g.measureText(file.name).width + 56)
   g.fillStyle = LOOK.paper + 'f2'; g.beginPath(); g.roundRect((768 - w) / 2, 8, w, 112, 22); g.fill()

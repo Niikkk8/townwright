@@ -3,6 +3,9 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { dot } from './fx.ts'
 import { LOOK } from './look.ts'
+import type { World } from './world.ts'
+import type { Links } from './links.ts'
+import type { Actor, Arc, District } from './types.ts'
 
 const SKY = `
 uniform float t, aurora, stars, sun; uniform vec3 low, high, glowc; varying vec3 d;
@@ -61,14 +64,14 @@ void main(){
   #include <colorspace_fragment>
 }`
 
-export function sky(scene) {
-  const col = (h) => ({ value: new THREE.Color(h) }), uniforms = { t: { value: 0 }, low: col(LOOK.sky[0]), high: col(LOOK.sky[1]), glowc: col(LOOK.sky[2]), aurora: { value: LOOK.aurora }, stars: { value: LOOK.stars }, sun: { value: LOOK.sun } }
+export function sky(scene: THREE.Scene) {
+  const col = (h: string) => ({ value: new THREE.Color(h) }), uniforms = { t: { value: 0 }, low: col(LOOK.sky[0]), high: col(LOOK.sky[1]), glowc: col(LOOK.sky[2]), aurora: { value: LOOK.aurora }, stars: { value: LOOK.stars }, sun: { value: LOOK.sun } }
   const m = new THREE.Mesh(new THREE.SphereGeometry(400, 48, 24), new THREE.ShaderMaterial({ uniforms, side: THREE.BackSide, depthWrite: false, fog: false, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: SKY }))
   m.renderOrder = -10; m.frustumCulled = false; scene.add(m)
-  return { update(t, eye) { uniforms.t.value = t; m.position.copy(eye.position) } }
+  return { update(t: number, eye: THREE.PerspectiveCamera) { uniforms.t.value = t; m.position.copy(eye.position) } }
 }
-export function ground(scene) {
-  const col = (h) => ({ value: new THREE.Color(h) })
+export function ground(scene: THREE.Scene) {
+  const col = (h: string) => ({ value: new THREE.Color(h) })
   const uniforms = { base: col(LOOK.ground[0]), gridc: col(LOOK.ground[1]), sweepc: col(LOOK.ground[2]), hazec: col(LOOK.fog), t: { value: 0 }, mode: { value: LOOK.floor }, from: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, tint: { value: Array.from({ length: 6 }, () => new THREE.Color()) } }
   const m = new THREE.Mesh(new THREE.PlaneGeometry(700, 700).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms, depthWrite: false, vertexShader: 'varying vec3 w; void main(){ vec4 p = modelMatrix * vec4(position, 1.); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }', fragmentShader: GROUND }))
   m.position.y = -0.02 + LOOK.floorY; m.renderOrder = -4; scene.add(m)
@@ -79,7 +82,7 @@ export function ground(scene) {
     planet.position.set(-60, -215, -150); scene.add(planet)
   }
   return {
-    update(t, agents) {
+    update(t: number, agents: Map<string, Actor>) {
       uniforms.t.value = t
       let i = 0
       for (const a of agents.values()) { if (i > 5) break; const p = a.bot.root.position; uniforms.from.value[i].set(p.x, 0, p.z, a.gone ? 0 : a.state === 'done' ? 0.3 : 1); uniforms.tint.value[i].set(a.colour); i++ }
@@ -91,7 +94,13 @@ export function ground(scene) {
 // lights running along the imports: from the file being used to the one using it
 const MOST = 340, TAIL = 6
 export class Traffic {
-  constructor(scene) {
+  p: Float32Array
+  c: Float32Array
+  points: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>
+  cars: { road: Arc; phase: number; speed: number }[]
+  seen: Links['curves'] | null
+  t: number
+  constructor(scene: THREE.Scene) {
     this.p = new Float32Array(MOST * TAIL * 3); this.c = new Float32Array(MOST * TAIL * 3)
     const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(this.p, 3)).setAttribute('color', new THREE.BufferAttribute(this.c, 3))
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({
@@ -102,12 +111,12 @@ export class Traffic {
     this.points.frustumCulled = false; scene.add(this.points)
     this.cars = []; this.seen = null; this.t = 0
   }
-  update(dt, links) {
+  update(dt: number, links: Links) {
     this.t += dt
     if (this.seen !== links.curves) {
       this.seen = links.curves
       const n = links.curves.length, count = n ? Math.min(MOST, Math.max(n, 60)) : 0
-      this.cars = Array.from({ length: count }, (_, i) => ({ road: links.curves[i % n], phase: Math.random(), speed: 2.5 + Math.random() * 3 }))
+      this.cars = Array.from({ length: count }, (_, i) => ({ road: links.curves[i % n] as Arc, phase: Math.random(), speed: 2.5 + Math.random() * 3 }))
       this.c.fill(0)
       this.cars.forEach((car, i) => { for (let k = 0; k < TAIL; k++) { const f = 1 - k / TAIL; this.c.set([car.road.colour.r * f, car.road.colour.g * f, car.road.colour.b * f], (i * TAIL + k) * 3) } })
       this.points.geometry.attributes.color.needsUpdate = true
@@ -122,11 +131,22 @@ export class Traffic {
   }
 }
 
+/** One of them: its folder, where it is, where it is going, and what is left to weld there. */
+interface Hand { d: District; at: THREE.Vector3; from: THREE.Vector3; to: THREE.Vector3; u: number; span: number; work: number; yaw: number; phase: number }
 // small workers: each keeps to its own folder, flies to a floor, welds a while, moves on
-const paint = (g, colour) => { const c = new THREE.Color(colour), a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < g.attributes.position.count; i++) c.toArray(a, i * 3); return g.setAttribute('color', new THREE.BufferAttribute(a, 3)) }
+const paint = (g: THREE.BufferGeometry, colour: string) => { const c = new THREE.Color(colour), a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < g.attributes.position.count; i++) c.toArray(a, i * 3); return g.setAttribute('color', new THREE.BufferAttribute(a, 3)) }
 const WORKERS = 80, SPARK = 7
 export class Workers {
-  constructor(scene) {
+  bodies: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  eyes: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
+  p: Float32Array
+  c: Float32Array
+  sparks: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>
+  list: Hand[]
+  t: number
+  world!: World
+  seen!: string | null
+  constructor(scene: THREE.Scene) {
     const body = mergeGeometries([
       paint(new THREE.SphereGeometry(0.19, 16, 12).scale(1, 0.86, 1), '#d5dae6'),
       paint(new THREE.SphereGeometry(0.135, 14, 10).scale(1.05, 0.75, 0.6).translate(0, 0.01, 0.125), '#0a0d16'),
@@ -142,7 +162,7 @@ export class Workers {
     for (const o of [this.bodies, this.eyes, this.sparks]) { o.frustumCulled = false; scene.add(o) }
     this.list = []; this.t = 0
   }
-  staff(world) {
+  staff(world: World) {
     this.world = world
     const all = [...world.districts.values()], total = world.files.size || 1
     this.list = []
@@ -156,14 +176,14 @@ export class Workers {
     if (this.eyes.instanceColor) this.eyes.instanceColor.needsUpdate = true
     this.sparks.geometry.setDrawRange(0, this.list.length * SPARK)
   }
-  errand(w) {
+  errand(w: Hand) {
     const f = w.d.files[Math.floor(Math.random() * w.d.files.length)]
     if (!f?.tower || !this.world.files.has(f.path)) { w.work = 1; return }
     const q = f.tower.floors[Math.floor(Math.random() * f.tower.floors.length)]
     w.from.copy(w.at); w.to.set(f.node.position.x + (Math.random() - 0.5) * q.w * 0.9, (q.y + q.h * Math.random()) * f.node.scale.y + 0.15, f.node.position.z + 0.55)
     w.u = 0; w.span = 0.6 + w.from.distanceTo(w.to) / 5; w.work = 1.2 + Math.random() * 3
   }
-  update(dt) {
+  update(dt: number) {
     this.t += dt
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(1.6, 1.6, 1.6), P = new THREE.Vector3()
     this.list.forEach((w, i) => {

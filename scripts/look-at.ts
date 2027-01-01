@@ -1,6 +1,7 @@
 // Open any Townwright page the way a stranger does: how long until it shows, how smooth it is, three pictures. npx tsx scripts/look-at.ts <url or page.html> <outdir> <name>
 import { createRequire } from "node:module"; import path from "node:path"; import { pathToFileURL } from "node:url";
-const { chromium } = createRequire(import.meta.url)("../../oper8/node_modules/.pnpm/@playwright+test@1.65.2/node_modules/@playwright/test");
+import type { Playwright } from '../types/playwright.ts'
+const { chromium } = createRequire(import.meta.url)("../../oper8/node_modules/.pnpm/@playwright+test@1.65.2/node_modules/@playwright/test") as Playwright;
 const [page, out, name] = process.argv.slice(2), b = await chromium.launch({ channel: "chromium", args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist"] }), p = await b.newPage({ viewport: { width: 1440, height: 810 } });
 p.on("pageerror", (e) => console.log("ERR", e.message)); p.on("console", (m) => m.type() === "error" && console.log(m.text().slice(0, 300)));
 const t = Date.now(); await p.goto(/^http/.test(page) ? page : pathToFileURL(path.resolve(page)).href, { waitUntil: "commit" }); await p.waitForFunction(() => window.ready, null, { timeout: 90000 }); console.log(name, "on screen after", Date.now() - t, "ms;", await p.evaluate(() => performance.getEntriesByType("mark").map((m) => `${m.name} ${m.startTime | 0}`).join(", ")));

@@ -1,27 +1,57 @@
 // Three ways to look: map (orbit), walk (you), follow (a painter). Mode changes are one continuous move.
 import * as THREE from 'three'
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (x, a, b) => Math.min(b, Math.max(a, x))
-const damp = (a, b, hl, dt) => b + (a - b) * 2 ** (-dt / hl), ease = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
+import type { House, World } from './world.ts'
+import type { Painter } from './crew.ts'
+import type { Hit, Mode, Move, Vec2 } from './types.ts'
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x))
+const damp = (a: number, b: number, hl: number, dt: number) => b + (a - b) * 2 ** (-dt / hl), ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
 const GROUND = 0.25, EYE = 1.65
 export class Eye {
-  constructor(cam, world) {
+  lift: number
+  cam: THREE.PerspectiveCamera
+  world: World
+  mode: Mode
+  keys: Set<string>
+  az: number
+  tilt: number
+  zoom: number
+  spin: boolean
+  p: THREE.Vector3
+  yaw: number
+  pitch: number
+  liftTo: number
+  v: THREE.Vector3
+  step: number
+  fp: THREE.Vector3
+  fl: THREE.Vector3
+  who: Painter | null
+  still: boolean
+  from: Move | null
+  look: THREE.Object3D
+  cut!: boolean
+  wall?: Hit | null
+  stick?: Vec2 | null
+  pace!: number
+  onstep?: () => void
+  near?: number
+  constructor(cam: THREE.PerspectiveCamera, world: World) {
     this.cam = cam; this.world = world; this.mode = 'map'; this.keys = new Set(); this.az = 0.42; this.tilt = 0.4; this.zoom = 1; this.spin = true
     this.p = V(0, 0, 36); this.yaw = 0; this.pitch = 0.05; this.lift = 0; this.liftTo = 0; this.v = V(); this.step = 0
     this.fp = V(); this.fl = V(); this.who = null; this.still = matchMedia('(prefers-reduced-motion: reduce)').matches
     this.from = null; this.look = new THREE.Object3D()
   }
   get tall() { return this.cam.aspect < 1 }
-  set(mode, T = 1.7) { if (mode === this.mode && !this.from) return; this.blend(this.still ? 0.01 : T); this.mode = mode; if (mode === 'follow') this.cut = true }
-  blend(T) { this.from = { p: this.cam.position.clone(), q: this.cam.quaternion.clone(), fov: this.cam.fov, t: 0, T } }
-  visit(house, row = 0) { // stand in front of a file at walking distance
+  set(mode: Mode, T = 1.7) { if (mode === this.mode && !this.from) return; this.blend(this.still ? 0.01 : T); this.mode = mode; if (mode === 'follow') this.cut = true }
+  blend(T: number) { this.from = { p: this.cam.position.clone(), q: this.cam.quaternion.clone(), fov: this.cam.fov, t: 0, T } }
+  visit(house: House, row = 0) { // stand in front of a file at walking distance
     const q = house.cell(Math.min(row, house.rows.length - 1), 42, this.tall ? 6.4 : 4.9)
     this.p.set(q.x, 0, q.z); this.yaw = house.dir > 0 ? 0 : Math.PI; this.pitch = 0.09
     this.liftTo = this.lift = Math.max(0, q.y - GROUND - EYE - (row ? 0 : 0.6)); this.set('walk'); if (!this.from) this.blend(1.7)
   }
-  turn(dx, dy) { if (this.mode === 'walk') { this.yaw -= dx; this.pitch = clamp(this.pitch - dy, -1.35, 1.45) } else if (this.mode === 'map') { this.az -= dx * 1.4; this.tilt = clamp(this.tilt + dy, 0.12, 1.4); this.spin = false } }
-  wheel(d) { if (this.mode === 'map') this.zoom = clamp(this.zoom * (1 + d * 0.0011), 0.25, 1.6); else if (this.mode === 'walk' && this.wall) this.liftTo = clamp(this.liftTo - d * 0.012, 0, Math.max(0, this.wall.house.grown - 3.4)) }
-  walk(dt) {
-    const k = this.keys, f = (k.has('KeyW') || k.has('ArrowUp')) - (k.has('KeyS') || k.has('ArrowDown')) + (this.stick?.y ?? 0), r = (k.has('KeyD') || k.has('ArrowRight')) - (k.has('KeyA') || k.has('ArrowLeft')) + (this.stick?.x ?? 0)
+  turn(dx: number, dy: number) { if (this.mode === 'walk') { this.yaw -= dx; this.pitch = clamp(this.pitch - dy, -1.35, 1.45) } else if (this.mode === 'map') { this.az -= dx * 1.4; this.tilt = clamp(this.tilt + dy, 0.12, 1.4); this.spin = false } }
+  wheel(d: number) { if (this.mode === 'map') this.zoom = clamp(this.zoom * (1 + d * 0.0011), 0.25, 1.6); else if (this.mode === 'walk' && this.wall) this.liftTo = clamp(this.liftTo - d * 0.012, 0, Math.max(0, this.wall.house.grown - 3.4)) }
+  walk(dt: number) {
+    const k = this.keys, f = ((k.has('KeyW') || k.has('ArrowUp')) as unknown as number) - ((k.has('KeyS') || k.has('ArrowDown')) as unknown as number) + (this.stick?.y ?? 0), r = ((k.has('KeyD') || k.has('ArrowRight')) as unknown as number) - ((k.has('KeyA') || k.has('ArrowLeft')) as unknown as number) + (this.stick?.x ?? 0)
     const run = k.has('ShiftLeft') || k.has('ShiftRight'), sp = (run ? 13 : 5.6) / Math.max(1, Math.hypot(f, r)), s = Math.sin(this.yaw), c = Math.cos(this.yaw)
     const hl = f || r ? 0.05 : 0.07
     this.v.x = damp(this.v.x, (-s * f + c * r) * sp, hl, dt); this.v.z = damp(this.v.z, (-c * f - s * r) * sp, hl, dt)
@@ -44,14 +74,14 @@ export class Eye {
     const bob = this.still ? 0 : Math.abs(Math.sin(this.step * Math.PI)) * 0.045 * Math.min(1, speed / 5)
     this.look.position.set(this.p.x, GROUND + EYE + this.lift + bob, this.p.z); this.look.rotation.set(this.pitch, this.yaw, 0, 'YXZ'); return 60
   }
-  map(dt) {
+  map(dt: number) {
     if (this.spin && !this.still) this.az += dt * 0.022
     const w = this.world, R = w.radius * (this.tall ? 2.6 : 1.5) * this.zoom, c = w.centre, h = Math.sin(this.tilt) * R
     this.look.position.set(c.x + Math.sin(this.az) * Math.cos(this.tilt) * R, Math.max(4, h), c.z + Math.cos(this.az) * Math.cos(this.tilt) * R)
     return this.gaze(c.clone().setY(this.zoom < 0.6 ? 8 : 0)), 44
   }
-  gaze(at) { this.look.up.set(0, 1, 0); const m = new THREE.Matrix4().lookAt(this.look.position, at, this.look.up); this.look.quaternion.setFromRotationMatrix(m) }
-  follow(dt) {
+  gaze(at: THREE.Vector3) { this.look.up.set(0, 1, 0); const m = new THREE.Matrix4().lookAt(this.look.position, at, this.look.up); this.look.quaternion.setFromRotationMatrix(m) }
+  follow(dt: number): number {
     const a = this.who
     if (!a) return this.map(dt)
     const pos = V(), at = V(), j = a.job, far = this.tall ? 1.35 : 1
@@ -69,7 +99,7 @@ export class Eye {
       pos.y = Math.max(1.1, pos.y)
     } else { at.copy(a.pos).add(V(0.6, 2.3, 0)); pos.copy(a.pos).add(V(3.4, 1.5, 9.5 * far)) }
     if (this.cut || this.fp.distanceTo(pos) > 90) { this.fp.copy(pos); this.fl.copy(at); this.cut = false }
-    for (const k of 'xyz') { this.fp[k] = damp(this.fp[k], pos[k], hl, dt); this.fl[k] = damp(this.fl[k], at[k], hq, dt) }
+    for (const k of 'xyz' as unknown as ('x' | 'y' | 'z')[]) { this.fp[k] = damp(this.fp[k], pos[k], hl, dt); this.fl[k] = damp(this.fl[k], at[k], hq, dt) }
     // never lose the painter: the eye may trail a flight by a little, no more
     if (a.fly) { const d = this.fl.clone().sub(at).clampLength(0, 0.9); this.fl.copy(at).add(d); const e = this.fp.clone().sub(pos).clampLength(0, 4.5); this.fp.copy(pos).add(e) }
     for (const h of this.world.town.values()) if (this.fp.y < h.grown + 1 && Math.abs(this.fp.x - h.x) < h.lot.w / 2 + 0.6 && Math.abs(this.fp.z - (h.z - h.dir * 2.5)) < 3.1) { // in a house: out through the front if close, else over the roof
@@ -80,7 +110,7 @@ export class Eye {
     this.near = damp(this.near ?? 1, wall ? clamp((wall.d - 0.5) / len, 0.15, 1) : 1, wall ? 0.03 : 0.25, dt)
     this.look.position.copy(head).addScaledVector(ray, len * this.near); this.gaze(this.fl); return fov
   }
-  update(dt) {
+  update(dt: number) {
     let fov = this[this.mode](dt)
     if (this.tall) fov = Math.min(74, fov * 1.25)
     const c = this.cam, f = this.from

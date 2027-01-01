@@ -6,15 +6,41 @@ import { Pages, colourRow, hex } from './text.ts'
 import { langOf } from './syntax.ts'
 import * as P from './plan.ts'
 import { LAND, LEAVES, LETTER, PAINT, SKY, STREETS } from './palette.ts'
+import type { TownMessage } from '../types/protocol.ts'
+import type { Job } from './job.ts'
+import type { Lang } from './syntax.ts'
+import type { Hit, PageRow, Part, Plant, Street, StreetLot } from './types.ts'
 
 const { hash, ROWS, PW, PH, LH, SIDE, DEPTH, STREET, BLVD, PITCH } = P
-const V = (x, y, z) => new THREE.Vector3(x, y, z)
-const mix = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t).getHex()
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
+const mix = (a: number, b: number, t: number) => new THREE.Color(a).lerp(new THREE.Color(b), t).getHex()
 const FLAT = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0))
 const T4 = new THREE.Matrix4(), O = new THREE.Object3D()
 
 export class House {
-  constructor(world, path, lines, lot) {
+  path: string
+  cols: number
+  x: number
+  z: number
+  dir: number
+  w: World
+  lot: StreetLot
+  lang: Lang
+  rows: PageRow[]
+  slots: number[]
+  jobs: Job[]
+  parts: Record<string, Part>
+  names: Record<number, number[]>
+  h: number
+  wall: number
+  body: number
+  roof: number
+  grown: number
+  y0: number
+  n!: number
+  flags?: Set<number>
+  gone!: boolean
+  constructor(world: World, path: string, lines: string[], lot: StreetLot) {
     this.w = world; this.path = path; this.lot = lot; this.cols = lot.cols; this.lang = langOf(path)
     this.rows = lines.map((s) => ({ s: tidy(s) })); this.slots = []; this.jobs = []; this.parts = {}; this.names = {}
     const [wall, body, roof] = STREETS[lot.street.tint % STREETS.length], h = (this.h = hash(path))
@@ -24,29 +50,29 @@ export class House {
     this.refresh(0)
   }
   get H() { return P.height(this.rows.length, this.cols) }
-  get name() { return this.path.split('/').pop() }
+  get name() { return this.path.split('/').pop()! }
   // world position of a character cell, `out` metres in front of the wall
-  cell(row, col, out = 0) {
+  cell(row: number, col: number, out = 0) {
     const p = P.page(this.rows.length, this.cols, Math.floor(row / ROWS)), lx = p.x - PW / 2 + (col + 0.5) * P.CELLW, y = p.top - ((row % ROWS) + 0.5) * LH
     return V(this.x + lx * this.dir, y, this.z + this.dir * (0.09 + out))
   }
   // re-draws every page from the one holding line `from`
-  refresh(from) {
+  refresh(from: number) {
     let b = false
-    for (let i = 0; i < this.rows.length; i++) b = colourRow(this.rows[i], b, this.lang)
+    for (let i = 0; i < this.rows.length; i++) b = colourRow(this.rows[i], b, this.lang)!
     const pages = Math.max(1, Math.ceil(this.rows.length / ROWS))
-    while (this.slots.length > pages) this.w.pages.give(this.slots.pop())
-    while (this.slots.length < pages) this.slots.push(this.w.pages.take())
+    while (this.slots.length > pages) this.w.pages.give(this.slots.pop()!)
+    while (this.slots.length < pages) this.slots.push(this.w.pages.take()!)
     for (let p = Math.floor(from / ROWS); p < pages; p++) this.w.pages.write(this.slots[p], this.rows, p * ROWS)
     if (this.n !== this.rows.length) { this.n = this.rows.length; this.place() }
   }
   // same line count: only the touched pages
-  refreshRow(row, low = row) {
+  refreshRow(row: number, low = row) {
     let b = low ? this.rows[low - 1]?.outb ?? false : false
-    for (let i = low; i < this.rows.length; i++) { const was = this.rows[i].outb, had = this.rows[i].col; b = colourRow(this.rows[i], b, this.lang); if (i > row && had && was === b) break }
+    for (let i = low; i < this.rows.length; i++) { const was = this.rows[i].outb, had = this.rows[i].col; b = colourRow(this.rows[i], b, this.lang)!; if (i > row && had && was === b) break }
     for (let p = Math.floor(low / ROWS); p <= Math.floor(row / ROWS); p++) this.w.pages.write(this.slots[p], this.rows, p * ROWS)
   }
-  redraw(row) { this.w.pages.write(this.slots[Math.floor(row / ROWS)], this.rows, Math.floor(row / ROWS) * ROWS) }
+  redraw(row: number) { this.w.pages.write(this.slots[Math.floor(row / ROWS)], this.rows, Math.floor(row / ROWS) * ROWS) }
   place() {
     const { w } = this, k = w.kit, q = this.parts, g = this.grown, n = this.rows.length
     const lit = this.dir > 0 ? 1.04 : 0.9, ry = this.dir > 0 ? 0 : Math.PI, back = this.z - this.dir * DEPTH / 2
@@ -55,7 +81,7 @@ export class House {
       O.position.set(this.x + p.x * this.dir, p.top - h / 2 + this.y0, this.z + this.dir * 0.09); O.rotation.set(0, ry, 0); O.scale.set(PW + 4 * P.CELLW, h + 1.2 * LH, 1); O.translateX(-0.6 * P.CELLW); O.updateMatrix()
       w.pages.place(s, p.top > g + 0.6 ? T4.makeScale(0, 0, 0) : O.matrix, p.rows, this.wall, lit)
     })
-    const W = this.lot.w, at = (kk, shape, dx, y, dz, sx, sy, sz, c, r = 0) => (q[kk] = k.put(shape, this.x + dx * this.dir, y + this.y0, back + dz * this.dir, sx, sy, sz, c, ry + r, q[kk]))
+    const W = this.lot.w, at = (kk: string, shape: string, dx: number, y: number, dz: number, sx: number, sy: number, sz: number, c: number, r = 0) => (q[kk] = k.put(shape, this.x + dx * this.dir, y + this.y0, back + dz * this.dir, sx, sy, sz, c, ry + r, q[kk]))
     q.body = w.houses.put('box', this.x, this.y0, back, W, g, DEPTH, this.body, ry, q.body)
     at('plinth', 'box', 0, 0, 0, W + 0.24, 0.5, DEPTH + 0.24, mix(this.wall, 0xffffff, 0.12))
     const first = P.page(n, this.cols, 0), floors = P.page(n, this.cols, this.slots.length - 1).floor
@@ -70,7 +96,7 @@ export class House {
       else if (q[kk]) { k.drop(q[kk]); delete q[kk] }
     }
     const style = floors ? 'flat' : this.h < 0.42 ? 'gable' : this.h < 0.68 ? 'hip' : 'flat'
-    const shape = { gable: 'prism', hip: 'pyr', flat: 'slab' }[style], lose = (...l) => { for (const kk of l) if (q[kk]) { k.drop(q[kk]); delete q[kk] } }
+    const shape = { gable: 'prism', hip: 'pyr', flat: 'slab' }[style], lose = (...l: string[]) => { for (const kk of l) if (q[kk]) { k.drop(q[kk]); delete q[kk] } }
     if (q.roof && q.roof[0] !== shape) lose('roof')
     if (style === 'flat') lose('chim'); else lose('hut', 'hutTop')
     if (floors < 2) lose('tank', 'tankTop', 'tankLeg')
@@ -84,14 +110,14 @@ export class House {
     }
     // a flag for everyone who changed this file, so the map shows what the session touched
     ;[...(this.flags ??= new Set())].forEach((t, i) => {
-      const top = g + (style === 'gable' ? 1.5 + this.h : style === 'hip' ? 1.7 : 0.2), x = W * (0.5 - (i + 1) / (this.flags.size + 1)) * 0.8
+      const top = g + (style === 'gable' ? 1.5 + this.h : style === 'hip' ? 1.7 : 0.2), x = W * (0.5 - (i + 1) / (this.flags!.size + 1)) * 0.8
       at('pole' + t, 'cyl', x, top, 0, 0.3, 14, 0.3, 0xfdf6e3); at('flag' + t, 'box', x + 4, top + 9, 0, 7.8, 4.8, 0.2, PAINT[t])
     })
     if (style !== 'flat') at('chim', 'box', W * 0.28, g + 0.5, -1, 0.6, 1.7, 0.6, mix(this.body, this.roof, 0.35))
     w.sunDirty = true
   }
   // houses climb to their new height instead of jumping
-  update(dt) {
+  update(dt: number) {
     const H = this.H, sinking = this.gone
     if (sinking) { this.y0 -= dt * (2 + this.grown * 0.5); this.place(); if (this.y0 < -this.grown - 4) this.remove(); return }
     if (Math.abs(H - this.grown) < 0.004) return
@@ -106,10 +132,35 @@ export class House {
     this.w.leaving.delete(this)
   }
 }
-export const tidy = (s) => s.replace(/\t/g, '  ').replace(/[\u200b\ufeff\r]/g, '')
+export const tidy = (s: string) => s.replace(/\t/g, '  ').replace(/[\u200b\ufeff\r]/g, '')
 
 export class World {
-  constructor(renderer) {
+  renderer: THREE.WebGLRenderer
+  fog: { fog: { value: THREE.Vector3 }; fogAt: { value: THREE.Vector2 } }
+  scene: THREE.Scene
+  stone: THREE.MeshLambertMaterial
+  pages: Pages
+  letters: Letters
+  kit: Kit
+  houses: Kit
+  town: Map<string, House>
+  leaving: Set<House>
+  sun!: THREE.DirectionalLight
+  cloud!: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
+  name!: string
+  plan!: ReturnType<typeof P.plan>
+  trees!: Plant[]
+  far!: number
+  centre!: THREE.Vector3
+  radius!: number
+  stone_w!: number
+  land?: THREE.Group
+  foam!: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>[]
+  hull!: number[]
+  sunDirty!: boolean
+  sunWait?: number
+  cam!: THREE.PerspectiveCamera
+  constructor(renderer: THREE.WebGLRenderer) {
     this.renderer = renderer
     this.scene = new THREE.Scene()
     this.scene.fog = new THREE.Fog(SKY.low, 200, 900)
@@ -146,7 +197,7 @@ export class World {
     m.count = i; m.frustumCulled = false; this.scene.add((this.cloud = m))
   }
 
-  build(snapshot) {
+  build(snapshot: TownMessage) {
     for (const h of this.town.values()) h.jobs = []
     this.town.clear(); this.leaving.clear(); this.kit.reset(); this.houses.reset(); this.letters.reset()
     this.name = snapshot.name
@@ -155,16 +206,16 @@ export class World {
     const pages = files.reduce((s, f) => s + Math.max(1, Math.ceil(f.n / ROWS)), 0)
     if (this.pages.used) this.pages.mesh.count = 0
     this.pages.reset(pages)
-    for (const f of snapshot.files) this.town.set(f.path, new House(this, f.path, f.lines, this.plan.lots.get(f.path)))
+    for (const f of snapshot.files) this.town.set(f.path, new House(this, f.path, f.lines, this.plan.lots.get(f.path)!))
     this.trees = []
     this.dress()
     this.ground()
     this.woods()
   }
   // a new file takes the next free lot; a new folder joins the nearest street it belongs to
-  add(path) {
+  add(path: string) {
     let dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
-    const find = (d) => this.plan.streets.filter((s) => s.dir === d).sort((a, b) => P.streetLen(a) - P.streetLen(b))[0]
+    const find = (d: string) => this.plan.streets.filter((s) => s.dir === d).sort((a, b) => P.streetLen(a) - P.streetLen(b))[0]
     let s = find(dir)
     while (!s && dir) { dir = dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : ''; s = find(dir) }
     s ??= this.plan.streets[0]
@@ -174,7 +225,7 @@ export class World {
     if (P.streetLen(s) > before) { this.road(s); this.ground() }
     return h
   }
-  road(s) {
+  road(s: Street) {
     const len = P.streetLen(s) + 1, x0 = BLVD / 2, cx = (x0 + len) / 2 * s.side
     s.road = this.kit.put('slab', cx, 0.0, s.z, len - x0, 0.1, STREET - 4, LAND.road, 0, s.road)
     s.walk = this.kit.put('slab', cx, 0.0, s.z, len - x0 - 1, 0.22, STREET + DEPTH * 2 + 1.2, LAND.walk, 0, s.walk)
@@ -187,8 +238,8 @@ export class World {
     k.put('slab', 0, 0, (14 + far) / 2, BLVD + 1, 0.22, 14 - far, LAND.walk)
     k.put('slab', 0, 0.2, (10 + far) / 2, BLVD - 5, 0.05, 10 - far, LAND.road)
     k.put('cyl', 0, 0, 24, 40, 0.24, 40, LAND.walk)
-    const tree = (x, z, s) => { const at = this.trees.push({ x, z, parts: [] }) - 1, put = (...a) => this.trees[at].parts.push(k.put(...a)); const c = LEAVES[Math.floor(hash(x + 't' + z) * LEAVES.length)]; put('cyl', x, 0.2, z, 0.32 * s, 1.9 * s, 0.32 * s, LAND.trunk); if (hash(z + 'k' + x) > 0.35) { put('blob', x, 2.7 * s, z, 2.5 * s, 2.3 * s, 2.5 * s, c, x); put('blob', x + 0.7 * s, 2.1 * s, z + 0.3, 1.5 * s, 1.4 * s, 1.5 * s, mix(c, 0, 0.08), z) } else { put('cone', x, 1.1 * s, z, 2.3 * s, 2.4 * s, 2.3 * s, c); put('cone', x, 2.4 * s, z, 1.7 * s, 2 * s, 1.7 * s, mix(c, 0xffffff, 0.08)) } }
-    const lamp = (x, z) => { k.put('cyl', x, 0.2, z, 0.14, 3.4, 0.14, 0x2b4a52); k.put('box', x, 3.5, z, 0.42, 0.5, 0.42, 0xffe9a8); k.put('pyr', x, 4, z, 0.6, 0.3, 0.6, 0x2b4a52) }
+    const tree = (x: number, z: number, s: number) => { const at = this.trees.push({ x, z, parts: [] }) - 1, put = (...a: Parameters<Kit['put']>) => this.trees[at].parts.push(k.put(...a)); const c = LEAVES[Math.floor(hash(x + 't' + z) * LEAVES.length)]; put('cyl', x, 0.2, z, 0.32 * s, 1.9 * s, 0.32 * s, LAND.trunk); if (hash(z + 'k' + x) > 0.35) { put('blob', x, 2.7 * s, z, 2.5 * s, 2.3 * s, 2.5 * s, c, x); put('blob', x + 0.7 * s, 2.1 * s, z + 0.3, 1.5 * s, 1.4 * s, 1.5 * s, mix(c, 0, 0.08), z) } else { put('cone', x, 1.1 * s, z, 2.3 * s, 2.4 * s, 2.3 * s, c); put('cone', x, 2.4 * s, z, 1.7 * s, 2 * s, 1.7 * s, mix(c, 0xffffff, 0.08)) } }
+    const lamp = (x: number, z: number) => { k.put('cyl', x, 0.2, z, 0.14, 3.4, 0.14, 0x2b4a52); k.put('box', x, 3.5, z, 0.42, 0.5, 0.42, 0xffe9a8); k.put('pyr', x, 4, z, 0.6, 0.3, 0.6, 0x2b4a52) }
     for (const s of ss) {
       this.road(s)
       const [wall, , roof] = STREETS[s.tint % STREETS.length], label = s.dir ? s.dir.split('/').slice(-2).join('/') : this.name
@@ -202,7 +253,7 @@ export class World {
       k.put('box', x, 5.4, s.z, 0.22, 1.15, 9.6, wall); k.put('box', x, 6.55, s.z, 0.34, 0.14, 9.9, roof)
       for (const f of [-1, 1]) { O.position.set(x + f * 0.13, 5.98, s.z); O.rotation.set(0, (f * Math.PI) / 2, 0); O.updateMatrix(); L.write(label, O.matrix, 0.82, LETTER, 9) }
       // lamps stand in the gaps between houses, never in front of a wall
-      s.list.forEach((f, i) => { const l = this.plan.lots.get(f); if (i % 3 !== 2) lamp(l.x + (l.w / 2 + 0.55) * s.side, l.z + 0.4 * l.dir) })
+      s.list.forEach((f, i) => { const l = this.plan.lots.get(f); if (i % 3 !== 2) lamp(l!.x + (l!.w / 2 + 0.55) * s.side, l!.z + 0.4 * l!.dir) })
       for (const r of [0, 1]) tree((s.ends[r] + 2.4) * s.side, s.z + (r ? 1 : -1) * (STREET / 2 + 2), 1.3 + hash(s.dir + r) * 0.6)
     }
     for (let z = 6; z > far + 6; z -= PITCH / 2) for (const x of [-1, 1]) if (!ss.some((s) => s.side === x && Math.abs(s.z - z) < 8)) tree(x * (BLVD / 2 - 0.4), z, 1 + 0.4 * hash(z + 'b' + x))
@@ -222,19 +273,19 @@ export class World {
       if (!this.inside(x * 1.04 - c.x * 0.04, z * 1.04 - c.z * 0.04) || (Math.abs(x) < BLVD / 2 + 5 && z < 14) || Math.hypot(x, z - 24) < 25) continue
       if (ss.some((s) => Math.sign(x) === s.side && Math.abs(z - s.z) < STREET / 2 + DEPTH + 3 && Math.abs(x) < P.streetLen(s) + 14)) continue
       if (Math.sin(x * 0.055 + 1) + Math.cos(z * 0.07) < -0.35) continue
-      const t = { x, z, parts: [] }; this.trees.push(t); const put = (...a) => t.parts.push(k.put(...a))
+      const t: Plant = { x, z, parts: [] }; this.trees.push(t); const put = (...a: Parameters<Kit['put']>) => t.parts.push(k.put(...a))
       n++; const s = 1.5 + hash('ws' + i) * 1.5, col = mix(LEAVES[Math.floor(hash('wc' + i) * 3.25)], LAND.grass, 0.15), y = 0
       if (hash('wk' + i) > 0.4) put('blob', x, 1.55 * s, z, 2.6 * s, 2.7 * s, 2.6 * s, col, i)
       else put('cone', x, 0.5 * s, z, 2.3 * s, 4.2 * s, 2.3 * s, col, i)
       put('cyl', x, y, z, 0.3 * s, 0.9 * s, 0.3 * s, LAND.trunk)
     }
   }
-  monument(z) {
+  monument(z: number) {
     const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }), R = 15, text = this.name
-    g.font = `${R}px "Bowlby One", Impact, sans-serif`
-    const w = (c.width = Math.ceil(g.measureText(text).width) + 2), h = (c.height = R + 6)
-    g.font = `${R}px "Bowlby One", Impact, sans-serif`; g.fillText(text, 1, R)
-    const px = g.getImageData(0, 0, w, h).data, s = Math.min(0.42, 26 / w), on = (x, y) => px[(y * w + x) * 4 + 3] > 110
+    g!.font = `${R}px "Bowlby One", Impact, sans-serif`
+    const w = (c.width = Math.ceil(g!.measureText(text).width) + 2), h = (c.height = R + 6)
+    g!.font = `${R}px "Bowlby One", Impact, sans-serif`; g!.fillText(text, 1, R)
+    const px = g!.getImageData(0, 0, w, h).data, s = Math.min(0.42, 26 / w), on = (x: number, y: number) => px[(y * w + x) * 4 + 3] > 110
     let base = 0
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (on(x, y)) base = Math.max(base, y)
     this.stone_w = (w * s) / 2 + 1.7
@@ -247,35 +298,35 @@ export class World {
   }
   // island outline: smooth hull around everything, wobbled a little
   ground() {
-    this.land?.traverse((o) => o.geometry?.dispose()); this.land?.removeFromParent()
-    const pts = [[-22, 46], [22, 46], [0, 50], [-12, this.far - 6], [12, this.far - 6]]
+    this.land?.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); this.land?.removeFromParent()
+    const pts: [x: number, z: number][] = [[-22, 46], [22, 46], [0, 50], [-12, this.far - 6], [12, this.far - 6]]
     for (const s of this.plan.streets) for (const dz of [-1, 1]) pts.push([(P.streetLen(s) + 7) * s.side, s.z + dz * 13])
     const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cz = pts.reduce((a, p) => a + p[1], 0) / pts.length, N = 96
     const sup = Array.from({ length: N }, (_, i) => { const a = (i / N) * Math.PI * 2; return Math.max(...pts.map((p) => (p[0] - cx) * Math.cos(a) + (p[1] - cz) * Math.sin(a))) })
     const soft = sup.map((_, i) => { let v = 0; for (let k = -5; k <= 5; k++) v += sup[(i + k + N) % N]; return Math.max(v / 11, sup[i] * 0.985) })
-    const ring = (grow, wob) => soft.map((r, i) => { const a = (i / N) * Math.PI * 2, d = (soft[(i + 1) % N] - soft[(i + N - 1) % N]) / ((4 * Math.PI) / N), R = r + grow + wob * (Math.sin(a * 5 + 1) + Math.sin(a * 11) * 0.6 + Math.sin(a * 23 + 2) * 0.35); return new THREE.Vector2(cx + R * Math.cos(a) - d * Math.sin(a), -(cz + R * Math.sin(a) + d * Math.cos(a))) })
+    const ring = (grow: number, wob: number) => soft.map((r, i) => { const a = (i / N) * Math.PI * 2, d = (soft[(i + 1) % N] - soft[(i + N - 1) % N]) / ((4 * Math.PI) / N), R = r + grow + wob * (Math.sin(a * 5 + 1) + Math.sin(a * 11) * 0.6 + Math.sin(a * 23 + 2) * 0.35); return new THREE.Vector2(cx + R * Math.cos(a) - d * Math.sin(a), -(cz + R * Math.sin(a) + d * Math.cos(a))) })
     const g = (this.land = new THREE.Group())
-    const layer = (grow, wob, y, h, top, side) => { const m = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(ring(grow, wob)), { depth: h, bevelEnabled: true, bevelSize: 1.2, bevelThickness: 0.5, bevelSegments: 1 }).rotateX(-Math.PI / 2), [new THREE.MeshLambertMaterial({ color: top }), new THREE.MeshLambertMaterial({ color: side, flatShading: true })]); m.position.y = y - h - 0.5; m.receiveShadow = true; g.add(m) }
+    const layer = (grow: number, wob: number, y: number, h: number, top: number, side: number) => { const m = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(ring(grow, wob)), { depth: h, bevelEnabled: true, bevelSize: 1.2, bevelThickness: 0.5, bevelSegments: 1 }).rotateX(-Math.PI / 2), [new THREE.MeshLambertMaterial({ color: top }), new THREE.MeshLambertMaterial({ color: side, flatShading: true })]); m.position.y = y - h - 0.5; m.receiveShadow = true; g.add(m) }
     layer(4, 1.6, 0.06, 5, LAND.grass, LAND.cliff)
     layer(13, 3, -2.6, 3, LAND.sand, LAND.sand)
     this.foam = [18, 24].map((e, i) => { const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(ring(e, 3.4 + i))).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: i ? 0x63c3c2 : LAND.foam, transparent: true, opacity: i ? 0.75 : 0.9 })); m.position.set(0, -3.6 - i * 0.12, 0); m.renderOrder = -i; g.add(m); return m })
     const sea = new THREE.Mesh(new THREE.CircleGeometry(3900, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: LAND.sea })); sea.position.y = -4; g.add(sea)
     this.scene.add(g)
     this.hull = soft; this.centre = V(cx, 0, cz); this.radius = Math.max(...soft)
-    const F = [this.radius * 1.7, Math.max(1500, this.radius * 8)]; this.fog.fogAt.value.set(...F); this.scene.fog.near = F[0]; this.scene.fog.far = F[1]
+    const F: [near: number, far: number] = [this.radius * 1.7, Math.max(1500, this.radius * 8)]; this.fog.fogAt.value.set(...F); (this.scene.fog as THREE.Fog).near = F[0]; (this.scene.fog as THREE.Fog).far = F[1]
     const s = this.sun, r = this.radius + 14, c = s.shadow.camera
     s.target.position.copy(this.centre); s.position.copy(this.centre).add(V(-0.52, 0.72, 0.5).normalize().multiplyScalar(r + 160))
     Object.assign(c, { left: -r, right: r, top: r, bottom: -r, near: 10, far: r * 2 + 320 }); c.updateProjectionMatrix(); s.target.updateMatrixWorld()
     this.sunDirty = true
   }
-  inside(x, z) { const N = this.hull.length; return this.hull.every((r, i) => (x - this.centre.x) * Math.cos((i / N) * Math.PI * 2) + (z - this.centre.z) * Math.sin((i / N) * Math.PI * 2) < r + 3) }
+  inside(x: number, z: number) { const N = this.hull.length; return this.hull.every((r, i) => (x - this.centre.x) * Math.cos((i / N) * Math.PI * 2) + (z - this.centre.z) * Math.sin((i / N) * Math.PI * 2) < r + 3) }
   // nearest wall along a ray: { house, d, row }
-  hit(o, d, far = 60, walls = false) {
-    let best = null
+  hit(o: THREE.Vector3, d: THREE.Vector3, far = 60, walls = false): Hit | null {
+    let best: Hit | null = null
     for (const h of this.town.values()) {
       const x0 = h.x - h.lot.w / 2, x1 = h.x + h.lot.w / 2, z0 = Math.min(h.z, h.z - h.dir * DEPTH), z1 = Math.max(h.z, h.z - h.dir * DEPTH)
       let a = 0, b = best ? best.d : far
-      for (const [p, v, lo, hi] of [[o.x, d.x, x0, x1], [o.y, d.y, 0, h.grown], [o.z, d.z, z0, z1]]) { const i = 1 / (v || 1e-9), s = (lo - p) * i, e = (hi - p) * i; a = Math.max(a, Math.min(s, e)); b = Math.min(b, Math.max(s, e)) }
+      for (const [p, v, lo, hi] of [[o.x, d.x, x0, x1], [o.y, d.y, 0, h.grown], [o.z, d.z, z0, z1]] as const) { const i = 1 / (v || 1e-9), s = (lo - p) * i, e = (hi - p) * i; a = Math.max(a, Math.min(s, e)); b = Math.min(b, Math.max(s, e)) }
       if (a > b || a <= 0) continue
       best = { house: h, d: a, front: Math.abs(o.z + d.z * a - h.z) < 0.05, x: (o.x + d.x * a - h.x) * h.dir, y: o.y + d.y * a }
     }
@@ -283,7 +334,7 @@ export class World {
     for (let p = 0; p < best.house.slots.length; p++) { const q = P.page(best.house.rows.length, best.house.cols, p); if (Math.abs(best.x - q.x) < PW / 2 + 0.2 && best.y < q.top && best.y > q.top - q.rows * LH) best.row = Math.min(best.house.rows.length - 1, p * ROWS + Math.floor((q.top - best.y) / LH)) }
     return best
   }
-  update(dt, now) {
+  update(dt: number, now: number) {
     this.pages.uniforms.now.value = now
     for (const h of this.town.values()) h.update(dt)
     for (const h of this.leaving) h.update(dt)

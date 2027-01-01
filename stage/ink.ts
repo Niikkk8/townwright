@@ -2,22 +2,33 @@
 // Coordinates are local to a slot (a building, usually); where the slot stands and how much of it is drawn is in a small texture.
 import * as THREE from 'three'
 import { LOOK } from './look.ts'
+import type { Part } from '../web/types.ts'
+import type { Key, Pen, Ruin, Seg, Spot, Strokes, Triple } from './types.ts'
 
 export const STYLE = { solid: 0, hidden: 1, centre: 2, phantom: 3, flow: 4, back: 5 } // back: solid, but dashed while the lamp shines through
 const SLOTS = 4096, WIDE = 14
-const seen = new Map()
-export const rgb = (hex) => { // a colour as it is written, not made linear: the drawing is never lit
+const seen = new Map<string, number[]>()
+export const rgb = (hex: string | number[]) => { // a colour as it is written, not made linear: the drawing is never lit
   if (typeof hex !== 'string') return hex
   if (!seen.has(hex)) seen.set(hex, [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255))
-  return seen.get(hex)
+  return seen.get(hex)!
 }
 
 // Rows of numbers kept in one buffer under keys, in blocks of 32, 64, 128... so that changing one key uploads only that key.
 export class Rows {
-  constructor(width, room, least = 32) { this.width = width; this.least = least; this.keys = new Map(); this.free = new Map(); this.top = 0; this.room = room; this.make(new Float32Array(room * width)) }
-  make(array) { this.array = array; this.buffer = new THREE.InstancedInterleavedBuffer(array, this.width, 1); this.buffer.setUsage(THREE.DynamicDrawUsage) }
+  width: number
+  room: number
+  least: number
+  keys: Map<Key, { at: number; size: number; used: number }>
+  free: Map<number, number[]>
+  top: number
+  array!: Float32Array<ArrayBuffer>
+  buffer!: THREE.InstancedInterleavedBuffer
+  grown!: boolean
+  constructor(width: number, room: number, least = 32) { this.width = width; this.least = least; this.keys = new Map(); this.free = new Map(); this.top = 0; this.room = room; this.make(new Float32Array(room * width)) }
+  make(array: Float32Array<ArrayBuffer>) { this.array = array; this.buffer = new THREE.InstancedInterleavedBuffer(array, this.width, 1); this.buffer.setUsage(THREE.DynamicDrawUsage) }
   // room for n rows under this key; the old ones are gone. Returns the first row, or -1 when nothing is needed.
-  take(key, n) {
+  take(key: Key, n: number) {
     const had = this.keys.get(key)
     let size = this.least
     while (size < n) size *= 2
@@ -33,17 +44,17 @@ export class Rows {
     this.keys.set(key, { at, size, used: n })
     return at
   }
-  sent(at, n) { this.buffer.addUpdateRange(at * this.width, n * this.width); this.buffer.needsUpdate = true }
-  blank(at, n) { if (n) { this.array.fill(0, at * this.width, (at + n) * this.width); this.sent(at, n) } }
-  drop(key) {
+  sent(at: number, n: number) { this.buffer.addUpdateRange(at * this.width, n * this.width); this.buffer.needsUpdate = true }
+  blank(at: number, n: number) { if (n) { this.array.fill(0, at * this.width, (at + n) * this.width); this.sent(at, n) } }
+  drop(key: Key) {
     const had = this.keys.get(key)
     if (!had) return
     this.blank(had.at, had.used); this.keys.delete(key)
-    ;(this.free.get(had.size) ?? this.free.set(had.size, []).get(had.size)).push(had.at)
+    ;(this.free.get(had.size) ?? this.free.set(had.size, []).get(had.size))!.push(had.at)
   }
 }
 // one strip or box, repeated once for each row. parts: [name, how many numbers]
-export function batch(scene, base, rows, parts, material, order) {
+export function batch(scene: THREE.Scene, base: THREE.BufferGeometry, rows: Rows, parts: Part[], material: THREE.ShaderMaterial, order: number) {
   const mesh = new THREE.Mesh(new THREE.InstancedBufferGeometry(), material)
   const wire = () => {
     const g = new THREE.InstancedBufferGeometry()
@@ -76,7 +87,14 @@ vec3 ruin(vec3 c){ return mix(c, vec3(.8, .3, .21), s3.w); }
 `
 
 export class Ink {
-  constructor(scene, { max = 60000 } = {}) {
+  data: Float32Array
+  slots: THREE.DataTexture
+  spare: number[]
+  lamp: THREE.Vector4
+  shared: { slots: THREE.IUniform<THREE.DataTexture>; t: THREE.IUniform<number>; view: THREE.IUniform<THREE.Vector2>; ratio: THREE.IUniform<number>; lamp: THREE.IUniform<THREE.Vector4>; blue: THREE.IUniform<number[]> }
+  rows: Rows
+  batch: ReturnType<typeof batch>
+  constructor(scene: THREE.Scene, { max = 60000 } = {}) {
     this.data = new Float32Array(SLOTS * 4 * 4)
     this.slots = new THREE.DataTexture(this.data, SLOTS, 4, THREE.RGBAFormat, THREE.FloatType); this.slots.needsUpdate = true
     this.spare = Array.from({ length: SLOTS - 1 }, (_, i) => SLOTS - 1 - i) // slot 0 is the sheet itself and never moves
@@ -140,11 +158,11 @@ void main(){
 }` }), 3)
   }
   slot() { const n = this.spare.pop(); if (n === undefined) return 0; this.move(n, {}); this.state(n, { drawn: 1, boil: 0, alpha: 1, tint: null }); return n } // 0 when there are none left: stay on the sheet
-  free(n) { if (n) { this.state(n, { alpha: 0 }); this.ruin(n, null); this.spare.push(n) } }
-  put(i, v) { if (this.data[i] !== Math.fround(v)) { this.data[i] = v; this.slots.needsUpdate = true } }
-  move(n, { x = 0, y = 0, z = 0, sy = 1, yaw = 0 }) { this.put(n * 4, x); this.put(n * 4 + 1, y); this.put(n * 4 + 2, z); this.put(n * 4 + 3, sy); this.put((SLOTS + n) * 4, yaw) }
-  ruin(n, r) { const i = (SLOTS * 3 + n) * 4; this.put(i, r?.lean ?? 0); this.put(i + 1, r?.way ?? 0); this.put(i + 2, r?.buckle ?? 0); this.put(i + 3, r?.red ?? 0) }
-  state(n, { drawn, boil, alpha, tint }) {
+  free(n: number) { if (n) { this.state(n, { alpha: 0 }); this.ruin(n, null); this.spare.push(n) } }
+  put(i: number, v: number) { if (this.data[i] !== Math.fround(v)) { this.data[i] = v; this.slots.needsUpdate = true } }
+  move(n: number, { x = 0, y = 0, z = 0, sy = 1, yaw = 0 }: { x?: number; y?: number; z?: number; sy?: number; yaw?: number }) { this.put(n * 4, x); this.put(n * 4 + 1, y); this.put(n * 4 + 2, z); this.put(n * 4 + 3, sy); this.put((SLOTS + n) * 4, yaw) }
+  ruin(n: number, r: Ruin | null) { const i = (SLOTS * 3 + n) * 4; this.put(i, r?.lean ?? 0); this.put(i + 1, r?.way ?? 0); this.put(i + 2, r?.buckle ?? 0); this.put(i + 3, r?.red ?? 0) }
+  state(n: number, { drawn, boil, alpha, tint }: { drawn?: number; boil?: number; alpha?: number; tint?: string | null }) {
     const i = (SLOTS + n) * 4, j = (SLOTS * 2 + n) * 4
     if (drawn !== undefined) this.put(i + 1, drawn)
     if (boil !== undefined) this.put(i + 2, boil)
@@ -152,7 +170,7 @@ void main(){
     if (tint !== undefined) { const c = tint ? rgb(tint) : [0, 0, 0]; c.forEach((v, k) => this.put(j + k, v)); this.put(j + 3, tint ? 1 : 0) }
   }
   // segs: [{ a: [x, y, z], b, px, style, from, to, colour, far }]. far: not drawn from further away than this.
-  set(key, slot, segs) {
+  set(key: Key, slot: number, segs: Seg[]) {
     const at = this.rows.take(key, segs.length)
     if (at < 0) return
     const o = this.rows.array
@@ -165,9 +183,9 @@ void main(){
     }
     this.rows.sent(at, segs.length)
   }
-  drop(key) { this.rows.drop(key) }
+  drop(key: Key) { this.rows.drop(key) }
   clear() { for (const k of [...this.rows.keys.keys()]) this.rows.drop(k) }
-  update(dt, eye, { width, height, ratio = 1, lamp } = {}) {
+  update(dt: number, eye: THREE.PerspectiveCamera, { width, height, ratio = 1, lamp }: { width: number; height: number; ratio?: number; lamp?: THREE.Vector4 } = {} as never) {
     if (lamp) this.lamp.copy(lamp)
     this.shared.t.value = (this.shared.t.value + dt) % 600; this.shared.view.value.set(width * ratio, height * ratio); this.shared.ratio.value = ratio
     this.batch.mesh.material.uniforms.near.value = eye.near * 1.01
@@ -177,24 +195,24 @@ void main(){
 
 // ---- things made of lines
 const OVER = 0.06 // a draughtsman's corners cross
-export const seg = (a, b, o = {}) => ({ a, b, ...o })
+export const seg = (a: Spot, b: Spot, o: Pen = {}): Seg => ({ a, b, ...o })
 // a run of points, joined. from and to are shared out along its length.
-export function run(points, o = {}) {
+export function run(points: Spot[], o: Pen = {}): Seg[] {
   const long = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i][0], p[1] - points[i][1], p[2] - points[i][2])), all = long.reduce((s, n) => s + n, 0) || 1, f = o.from ?? 0, t = o.to ?? f
   let at = 0
   return long.map((n, i) => { const s = { ...o, a: points[i], b: points[i + 1], from: f + ((t - f) * at) / all, to: f + ((t - f) * (at + n)) / all }; at += n; return s })
 }
 // a box standing on y, its front face at z + d / 2. up, flat: overrides for the uprights and for the level lines
-export function box(w, h, d, x, y, z, o = {}) {
-  const [l, r, b, f] = [x - w / 2, x + w / 2, z - d / 2, z + d / 2], out = [], k = o.over ?? ((o.px ?? 1.2) > 1.7 ? OVER : 0)
+export function box(w: number, h: number, d: number, x: number, y: number, z: number, o: Strokes = {}) {
+  const [l, r, b, f] = [x - w / 2, x + w / 2, z - d / 2, z + d / 2], out: Seg[] = [], k = o.over ?? ((o.px ?? 1.2) > 1.7 ? OVER : 0)
   for (const [px, pz] of [[l, f], [r, f], [r, b], [l, b]]) out.push(seg([px, y, pz], [px, y + h + k, pz], { ...o, ...o.up }))
   for (const yy of h ? [y, y + h] : [y]) for (const [p, q] of [[[l - k, yy, f], [r + k, yy, f]], [[r, yy, f + k], [r, yy, b - k]], [[r + k, yy, b], [l - k, yy, b]], [[l, yy, b - k], [l, yy, f + k]]]) out.push(seg(p, q, { ...o, ...o.flat }))
   return h ? out : out.slice(4)
 }
 // scallops all round a rectangle { x, y, w, h, z } (its centre), on an upright plane
-export function cloud(rect, o = {}) {
-  const { x, y, w, h, z = 0 } = rect, pts = []
-  const side = (ax, ay, bx, by) => {
+export function cloud(rect: { x: number; y: number; w: number; h: number; z?: number }, o: Pen = {}) {
+  const { x, y, w, h, z = 0 } = rect, pts: Spot[] = []
+  const side = (ax: number, ay: number, bx: number, by: number) => {
     const long = Math.hypot(bx - ax, by - ay), n = Math.max(2, Math.min(10, Math.round(long / 0.42))), nx = (by - ay) / long, ny = -(bx - ax) / long
     for (let i = 0; i < n; i++) for (let j = 0; j < 5; j++) { const u = (i + j / 5) / n, out = Math.sin((j / 5) * Math.PI) * (long / n) * 0.42; pts.push([ax + (bx - ax) * u + nx * out, ay + (by - ay) * u + ny * out, z]) }
   }
@@ -202,21 +220,21 @@ export function cloud(rect, o = {}) {
   side(l, b, r, b); side(r, b, r, t); side(r, t, l, t); side(l, t, l, b); pts.push(pts[0])
   return run(pts, { px: 1.6, ...o })
 }
-export function arrow(a, b, o = {}) { // a line with a head at b
-  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A).normalize(), n = new THREE.Vector3(-d.y, d.x, 0)
+export function arrow(a: Spot, b: Spot, o: Strokes = {}) { // a line with a head at b
+  const A = new THREE.Vector3(...(a as Triple)), B = new THREE.Vector3(...(b as Triple)), d = B.clone().sub(A).normalize(), n = new THREE.Vector3(-d.y, d.x, 0)
   if (n.lengthSq() < 0.01) n.set(1, 0, 0)
   n.normalize()
-  const size = o.size ?? 0.22, wing = (s) => B.clone().addScaledVector(d, -size).addScaledVector(n, s * size * 0.34).toArray(), f = o.from ?? 0, t = o.to ?? f, late = f + (t - f) * 0.9
+  const size = o.size ?? 0.22, wing = (s: number) => B.clone().addScaledVector(d, -size).addScaledVector(n, s * size * 0.34).toArray(), f = o.from ?? 0, t = o.to ?? f, late = f + (t - f) * 0.9
   return [seg(a, b, { ...o, to: late }), seg(b, wing(1), { ...o, from: late, to: t }), seg(b, wing(-1), { ...o, from: late, to: t })]
 }
 // a dimension line from a to b, moved by off, with 45 degree ticks at each fraction in ticks (0 and 1 are always there)
-export function dim(a, b, off, ticks = [], o = {}) {
-  const at = (p) => p.map((v, i) => v + off[i]), A = at(a), B = at(b), size = o.tick ?? 0.13, over = o.over ?? 0.12, d = new THREE.Vector3(...B).sub(new THREE.Vector3(...A)).normalize(), n = new THREE.Vector3(...off)
+export function dim(a: Spot, b: Spot, off: Spot, ticks: number[] = [], o: Strokes = {}) {
+  const at = (p: Spot) => p.map((v, i) => v + off[i]), A = at(a), B = at(b), size = o.tick ?? 0.13, over = o.over ?? 0.12, d = new THREE.Vector3(...(B as Triple)).sub(new THREE.Vector3(...(A as Triple))).normalize(), n = new THREE.Vector3(...(off as Triple))
   if (n.lengthSq() < 1e-6) n.set(0, 0, 1)
   n.normalize()
-  const f = o.from ?? 0, t = o.to ?? f, mid = f + (t - f) * 0.3, out = [], ext = (p) => p.map((v, i) => v + off[i] + n.getComponent(i) * over), gap = (p) => p.map((v, i) => v + off[i] * 0.12)
+  const f = o.from ?? 0, t = o.to ?? f, mid = f + (t - f) * 0.3, out: Seg[] = [], ext = (p: Spot) => p.map((v, i) => v + off[i] + n.getComponent(i) * over), gap = (p: Spot) => p.map((v, i) => v + off[i] * 0.12)
   out.push(seg(gap(a), ext(a), { ...o, to: mid }), seg(gap(b), ext(b), { ...o, to: mid }))
-  out.push(seg(A.map((v, i) => v - d.getComponent(i) * over), B.map((v, i) => v + d.getComponent(i) * over), { ...o, from: mid }))
-  for (const u of [0, ...ticks, 1]) { const p = A.map((v, i) => v + (B[i] - v) * u), q = (s) => p.map((v, i) => v + (d.getComponent(i) + n.getComponent(i)) * size * s); out.push(seg(q(-1), q(1), { ...o, px: Math.max(1.6, o.px ?? 1), from: mid + (t - mid) * u, to: mid + (t - mid) * Math.min(1, u + 0.1) })) }
+  out.push(seg(A.map((v: number, i) => v - d.getComponent(i) * over), B.map((v, i) => v + d.getComponent(i) * over), { ...o, from: mid }))
+  for (const u of [0, ...ticks, 1]) { const p = A.map((v: number, i) => v + (B[i] - v) * u), q = (s: number) => p.map((v, i) => v + (d.getComponent(i) + n.getComponent(i)) * size * s); out.push(seg(q(-1), q(1), { ...o, px: Math.max(1.6, o.px ?? 1), from: mid + (t - mid) * u, to: mid + (t - mid) * Math.min(1, u + 0.1) })) }
   return out
 }

@@ -1,6 +1,7 @@
 // The change list and the before/after view, after a whole recording. npx tsx scripts/changes-shot.ts <page.html> <outdir>
 import { createRequire } from "node:module"; import path from "node:path"; import { pathToFileURL } from "node:url";
-const { chromium } = createRequire(import.meta.url)("../../oper8/node_modules/.pnpm/@playwright+test@1.65.2/node_modules/@playwright/test");
+import type { Playwright } from '../types/playwright.ts'
+const { chromium } = createRequire(import.meta.url)("../../oper8/node_modules/.pnpm/@playwright+test@1.65.2/node_modules/@playwright/test") as Playwright;
 const [page, out] = process.argv.slice(2), b = await chromium.launch({ channel: "chromium", args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist"] }), p = await b.newPage({ viewport: { width: 1440, height: 810 } });
 p.on("pageerror", (e) => console.log("ERR", e.message)); p.on("console", (m) => m.type() === "error" && console.log(m.text().slice(0, 400)));
 await p.goto(pathToFileURL(path.resolve(page)).href + "#still"); await p.waitForFunction(() => window.ready, null, { timeout: 40000 }); const at = () => p.evaluate(() => `${$("title").textContent} | ${$("count").textContent} | ${$("next").textContent} | scroll ${$("scroll").scrollTop | 0}`);

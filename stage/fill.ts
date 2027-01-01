@@ -2,12 +2,16 @@
 import * as THREE from 'three'
 import { LOOK } from './look.ts'
 import { PLACE, Rows, batch, rgb } from './ink.ts'
+import type { Key, Wash } from './types.ts'
+import type { Ink } from './ink.ts'
 
 const WIDE = 14
 export const HATCH = { none: 0, shade: 1, shadow: 2, flat: 3 } // shade: right side hatched. shadow: the box thrown on the ground. flat: one colour on all sides
 
 export class Fill {
-  constructor(scene, ink, { max = 4096 } = {}) {
+  rows: Rows
+  batch: ReturnType<typeof batch>
+  constructor(scene: THREE.Scene, ink: Ink, { max = 4096 } = {}) {
     this.rows = new Rows(WIDE, max)
     const base = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0); base.deleteAttribute('uv')
     this.batch = batch(scene, base, this.rows, [['at', 3], ['size', 3], ['info', 4], ['wash', 4]], new THREE.ShaderMaterial({ uniforms: { ...ink.shared, deep: { value: rgb(LOOK.blueDeep) }, pen: { value: rgb(LOOK.line3) } }, vertexShader: PLACE + `
@@ -53,7 +57,7 @@ void main(){
 }` }), 1)
   }
   // boxes: [{ x, y, z, w, h, d, tone, hatch, order, far, dye }]. x and z are the middle, y is the foot. dye: takes the slot's tint
-  set(key, slot, boxes) {
+  set(key: Key, slot: number, boxes: Wash[]) {
     const at = this.rows.take(key, boxes.length)
     if (at < 0) return
     const o = this.rows.array
@@ -66,7 +70,7 @@ void main(){
     }
     this.rows.sent(at, boxes.length)
   }
-  drop(key) { this.rows.drop(key) }
+  drop(key: Key) { this.rows.drop(key) }
   clear() { for (const k of [...this.rows.keys.keys()]) this.rows.drop(k) }
   update() { this.batch.ready() }
 }

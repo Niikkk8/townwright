@@ -10,10 +10,11 @@ import { MASK, maskLines } from '../server/deny.ts'
 import { applyHunks, diffLines } from '../server/diff.ts'
 import { installHooks } from '../server/hooks.ts'
 import { serve } from '../server/index.ts'
+import type { EditMessage, LiveMessage } from '../types/protocol.ts'
 
 test('diff: random edits always rebuild the new text', () => {
   let seed = 7
-  const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n
+  const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n
   for (let k = 0; k < 400; k++) {
     const a = Array.from({ length: rnd(30) }, () => 'l' + rnd(9)), b = a.slice()
     for (let e = rnd(5); e > 0; e--) b.splice(rnd(b.length + 1), rnd(4), ...Array.from({ length: rnd(4) }, () => 'n' + rnd(5)))
@@ -23,14 +24,14 @@ test('diff: random edits always rebuild the new text', () => {
 })
 
 const top = mkdtempSync(path.join(os.tmpdir(), 'town-')), root = path.join(top, 'repo'), CANARY = 'CANARY_7c1'
-const put = (f, s) => { mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); writeFileSync(path.join(root, f), s) }
+const put = (f: string, s: string) => { mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); writeFileSync(path.join(root, f), s) }
 mkdirSync(root); execFileSync('git', ['init', '-q', root])
 put('src/a.ts', 'one\ntwo\nthree\n'); put('.env', CANARY); put('.gitignore', 'out/\n')
-let s, seen = []
-const wait = async (f, ms = 4000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) { const m = seen.find(f); if (m) return m } throw new Error('never came: ' + f + ' got ' + JSON.stringify(seen)) }
-const post = (body, headers = {}) => fetch(s.url + 'events', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
-const ev = (hook_event_name, tool_name, file, extra = {}) => ({ session_id: 'aaaaaaaa-1', cwd: root, hook_event_name, tool_name, tool_use_id: 't', tool_input: file ? { file_path: path.join(root, file), content: CANARY } : { command: CANARY }, ...extra })
-const raw = (opt) => new Promise((ok) => { const r = http.request({ host: '127.0.0.1', port: new URL(s.url).port, ...opt }, (x) => { x.resume(); ok(x.statusCode) }); r.end(opt.body) })
+let s: Awaited<ReturnType<typeof serve>>, seen: LiveMessage[] = []
+const wait = async (f: (m: EditMessage) => boolean, ms = 4000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) { const m = (seen as EditMessage[]).find(f); if (m) return m } throw new Error('never came: ' + f + ' got ' + JSON.stringify(seen)) }
+const post = (body: unknown, headers = {}) => fetch(s.url + 'events', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
+const ev = (hook_event_name: string, tool_name?: string, file?: string | null, extra = {}) => ({ session_id: 'aaaaaaaa-1', cwd: root, hook_event_name, tool_name, tool_use_id: 't', tool_input: file ? { file_path: path.join(root, file), content: CANARY } : { command: CANARY }, ...extra })
+const raw = (opt: http.RequestOptions & { body?: string }) => new Promise((ok) => { const r = http.request({ host: '127.0.0.1', port: new URL(s.url).port, ...opt }, (x) => { x.resume(); ok(x.statusCode) }); r.end(opt.body) })
 
 test.before(async () => { s = await serve({ root, port: 0, record: path.join(top, 'tape.jsonl') }); s.town.on('message', (m) => seen.push(m)) })
 test.after(async () => { await s.close(); assert.ok(!readFileSync(path.join(top, 'tape.jsonl'), 'utf8').includes(CANARY), 'recording leaks'); rmSync(top, { recursive: true, force: true }) })
@@ -61,9 +62,9 @@ test('a shell that never closed does not steal an edit from the agent that made 
   await post(ev('PreToolUse', 'Bash', null, other)); seen = []; put('src/a.ts', 'one\nmain wrote this\n')
   await new Promise((r) => setTimeout(r, 800)); await post(ev('PreToolUse', 'Edit', 'src/a.ts'))
   assert.equal((await wait((m) => m.type === 'edit')).by, 'aaaaaaaa')
-  await post(ev('PreToolUse', 'Read', 'src/a.ts', { ...other, tool_use_id: 'r' })); assert.equal(s.town.shells.get('aaaaaaaa/sub2').open.size, 0)
+  await post(ev('PreToolUse', 'Read', 'src/a.ts', { ...other, tool_use_id: 'r' })); assert.equal(s.town.shells.get('aaaaaaaa/sub2')!.open.size, 0)
   await post(ev('PostToolUse', 'Bash', null, { ...other, tool_use_id: 'swap' })); await post(ev('PreToolUse', 'Bash', null, { ...other, tool_use_id: 'swap' }))
-  assert.equal(s.town.shells.get('aaaaaaaa/sub2').open.size, 0); assert.equal(s.town.agents.get('aaaaaaaa/sub2').state, 'think')
+  assert.equal(s.town.shells.get('aaaaaaaa/sub2')!.open.size, 0); assert.equal(s.town.agents.get('aaaaaaaa/sub2')!.state, 'think')
 })
 test('your own edit has no painter', async () => {
   await new Promise((r) => setTimeout(r, 900)); seen = []; put('src/c.ts', 'mine\n')
@@ -80,7 +81,7 @@ test('ignored and private files never show, from disk or from a hook', async () 
 test('subagents come and go; Stop does not remove anyone', async () => {
   seen = []; const sub = { agent_id: 'sub9', agent_type: 'general-purpose' }
   await post(ev('SubagentStart', undefined, null, sub)); await post(ev('Stop'))
-  assert.ok(s.town.agents.has('aaaaaaaa/sub9')); assert.equal(s.town.agents.get('aaaaaaaa').state, 'done')
+  assert.ok(s.town.agents.has('aaaaaaaa/sub9')); assert.equal(s.town.agents.get('aaaaaaaa')!.state, 'done')
   await post(ev('SubagentStop', undefined, null, sub)); assert.ok(!s.town.agents.has('aaaaaaaa/sub9'))
 })
 test('a session in another repo is not in this town', async () => {
@@ -94,7 +95,7 @@ test('late hooks do not bring an agent back, but its edit still lands', async ()
 })
 test('moving a folder moves its houses', async () => {
   put('old/one.ts', '1\n'); put('old/deep/two.ts', '2\n'); await wait((m) => m.path === 'old/deep/two.ts'); seen = []
-  renameSync(path.join(root, 'old'), path.join(root, 'moved')); await wait((m) => m.path === 'moved/deep/two.ts'); await wait((m) => m.type === 'gone' && m.path === 'old/one.ts')
+  renameSync(path.join(root, 'old'), path.join(root, 'moved')); await wait((m) => m.path === 'moved/deep/two.ts'); await wait((m) => (m as { type: string }).type === 'gone' && m.path === 'old/one.ts')
   assert.ok(s.town.files.has('moved/one.ts') && ![...s.town.files.keys()].some((f) => f.startsWith('old/')))
 })
 test('a busy ignored folder does not hold up real edits', async () => {
@@ -114,13 +115,13 @@ test('a recording inside the repo does not record itself; a second start does no
 test('secrets without quotes are hidden in config files and left alone in code', () => {
   for (const l of ['API_KEY=abcdefghijklmnop1234', '  password: hunter2hunter2', 'ENV DB_PASSWORD=correcthorse']) for (const f of ['docker-compose.yml', 'Dockerfile', 'run.sh']) assert.deepEqual(maskLines([l], f), [MASK], l + f)
   assert.deepEqual(maskLines(['  -H "Authorization: Bearer abcdefghijklmnopqrstu"'], 'a.ts'), [MASK])
-  for (const [l, f] of [['  token: ${{ secrets.GITHUB_TOKEN }}', 'ci.yml'], ['const token: TokenKind = nextToken()', 'a.ts'], ['password: required', 'x.yml'], ['API_KEY=$FROM_ENV_VAR', 'x.sh']]) assert.deepEqual(maskLines([l], f), [l])
+  for (const [l, f] of [['  token: ${{ secrets.GITHUB_TOKEN }}', 'ci.yml'], ['const token: TokenKind = nextToken()', 'a.ts'], ['password: required', 'x.yml'], ['API_KEY=$FROM_ENV_VAR', 'x.sh']] as [string, string][]) assert.deepEqual(maskLines([l], f), [l])
 })
 test('hooks install keeps what was there and removes cleanly', () => {
   put('.claude/settings.local.json', JSON.stringify({ permissions: { allow: ['x'] }, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node .claude/hooks/send.mjs' }] }] } }))
-  const f = installHooks(root, 5000), a = JSON.parse(readFileSync(f)); installHooks(root, 5001)
-  assert.equal(a.hooks.Stop.length, 2); assert.equal(JSON.parse(readFileSync(f)).hooks.Stop.length, 2)
-  installHooks(root, 1, true); assert.deepEqual(JSON.parse(readFileSync(f)), { permissions: { allow: ['x'] }, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node .claude/hooks/send.mjs' }] }] } })
+  const f = installHooks(root, 5000), a = JSON.parse(readFileSync(f, 'utf8')); installHooks(root, 5001)
+  assert.equal(a.hooks.Stop.length, 2); assert.equal(JSON.parse(readFileSync(f, 'utf8')).hooks.Stop.length, 2)
+  installHooks(root, 1, true); assert.deepEqual(JSON.parse(readFileSync(f, 'utf8')), { permissions: { allow: ['x'] }, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node .claude/hooks/send.mjs' }] }] } })
   put('.claude/settings.local.json', '{oops'); assert.throws(() => installHooks(root, 1)); assert.equal(readFileSync(f, 'utf8'), '{oops')
 })
 
@@ -129,9 +130,9 @@ test('the stage page is served beside the town', async () => {
   execFileSync('git', ['init', '-q'], { cwd: root })
   const s = await serve({ root, port: 0 })
   try {
-    for (const [url, type] of [['stage', 'text/html'], ['stage.js', 'text/javascript']]) {
+    for (const [url, type] of [['stage', 'text/html'], ['stage.js', 'text/javascript']] as [string, string][]) {
       const r = await fetch(s.url + url)
-      assert.equal(r.status, 200, url); assert.match(r.headers.get('content-type'), new RegExp(type))
+      assert.equal(r.status, 200, url); assert.match(r.headers.get('content-type')!, new RegExp(type))
     }
   } finally { await s.close() }
 })
