@@ -217,7 +217,11 @@ export class Town extends EventEmitter<{ message: [LiveMessage]; trouble: [strin
     if (who || bulk) return this.publish(rel, who, bulk)
     if (this.waiting.has(rel)) return
     const guess = this.inShell() // who had a shell open when it changed; only used if no Edit hook turns up
-    this.waiting.set(rel, setTimeout(() => { this.waiting.delete(rel); this.publish(rel, this.claimed(rel) ?? guess ?? this.inShell(), false) }, this.agents.size ? WAIT_MS : ALONE_MS))
+    const decide = (alone: boolean) => this.waiting.set(rel, setTimeout(() => {
+      if (alone && this.agents.size) return decide(false) // a session started meanwhile, so it may be its edit: give its hook the full time
+      this.waiting.delete(rel); this.publish(rel, this.claimed(rel) ?? guess ?? this.inShell(), false)
+    }, alone ? ALONE_MS : WAIT_MS))
+    decide(!this.agents.size)
   }
   claimed(rel: string) {
     const c = this.claims.get(rel)

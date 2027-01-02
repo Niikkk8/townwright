@@ -51,6 +51,17 @@ test('an edit is credited to the agent that made it, even when the hook comes la
   const m = await wait((m) => m.type === 'edit')
   assert.deepEqual([m.path, m.by, m.hunks], ['src/a.ts', 'aaaaaaaa/sub1', [{ at: 1, del: 1, add: ['TWO'] }]])
 })
+test('a change just before a session starts does not take the credit for its first edit', async () => {
+  const home = path.join(top, 'early'); mkdirSync(path.join(home, 'src'), { recursive: true }); execFileSync('git', ['init', '-q', home]); writeFileSync(path.join(home, 'src/a.ts'), 'one\n')
+  const t = await serve({ root: home, port: 0 }), got: LiveMessage[] = []
+  try {
+    await new Promise((r) => setTimeout(r, 400)); t.town.on('message', (m) => got.push(m))
+    const say = (hook_event_name: string, extra = {}) => t.town.hook({ session_id: 'cccccccc-1', cwd: home, hook_event_name, ...extra })
+    t.town.settle('src/a.ts', false); say('SessionStart'); writeFileSync(path.join(home, 'src/a.ts'), 'TWO\n')
+    await new Promise((r) => setTimeout(r, 400)); say('PostToolUse', { tool_name: 'Edit', tool_use_id: 't', tool_input: { file_path: path.join(home, 'src/a.ts') } })
+    assert.deepEqual((got as EditMessage[]).filter((m) => m.type === 'edit').map((m) => m.by), ['cccccccc'])
+  } finally { await t.close() }
+})
 test('a shell edit has no path: the watcher sees it and the open shell gets the credit', async () => {
   seen = []; await post(ev('PreToolUse', 'Bash')); put('src/b.ts', 'new\n')
   const m = await wait((m) => m.type === 'edit' && m.path === 'src/b.ts')
